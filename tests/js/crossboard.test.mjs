@@ -296,6 +296,7 @@ assert.match(
   );
   const longest = "a1c3e1g3e5c3a5c7e5g7";
   assert.ok(crown.legalMoves().includes("h8g8"), "Chess may decline a jump");
+  assert.ok(crown.legalMoves().split(" ").includes("a1c3e5g7"), "no longest-chain rule");
   assert.equal(crown.push("a1c3e1"), false);
   assert.equal(crown.push(longest), true);
   assert.equal(crown.moveStack(), longest);
@@ -303,6 +304,28 @@ assert.match(
   crown.pop();
   assert.ok(crown.legalMoves().split(" ").includes(longest));
   crown.delete();
+
+  const royal = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/4P3/8/2K5/1z6[] b - - 0 1",
+  );
+  assert.equal(royal.legalMoves(), "b1d3", "backward royal jump is mandatory and ends the chain");
+  assert.ok(royal.push("b1d3"));
+  assert.equal(royal.legalMoves(), "");
+  royal.delete();
+
+  const promotedLoop = new ffish.Board(
+    "crossboard-checkers",
+    "8/1mPm4/6m1/1m1m4/8/8/8/7K[] w - - 0 1",
+  );
+  assert.ok(promotedLoop.push("c7c8z"));
+  assert.ok(promotedLoop.push("g6h5"));
+  const beforeLoop = promotedLoop.fen();
+  assert.ok(promotedLoop.push("c8a6c4e6c8"), "returning to rank 8 cannot promote again");
+  assert.equal(promotedLoop.fen(), "2Z5/8/8/7m/8/8/8/7K[] b - - 0 2");
+  promotedLoop.pop();
+  assert.equal(promotedLoop.fen(), beforeLoop);
+  promotedLoop.delete();
 
   const pawn = new ffish.Board(
     "crossboard-checkers",

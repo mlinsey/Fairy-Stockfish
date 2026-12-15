@@ -407,8 +407,12 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("promotionPawnTypesBlack", v->promotionPawnTypes[BLACK], v->pieceToChar);
     parse_attribute("checkerJumpTypes", v->checkerJumpTypes, v->pieceToChar);
     parse_attribute("checkerCrownTypes", v->checkerCrownTypes, v->pieceToChar);
-    if (v->maxRank > RANK_8 || v->maxFile > FILE_H)
+    if (v->checkerCrownTypes && (v->maxRank > RANK_8 || v->maxFile > FILE_H))
+    {
+        if (DoCheck)
+            std::cerr << "checkerCrownTypes - Board cannot exceed 8x8" << std::endl;
         v->checkerCrownTypes = NO_PIECE_SET;
+    }
     v->checkerJumpTypes |= v->checkerCrownTypes;
     parse_attribute("promotionPieceTypes", v->promotionPieceTypes[WHITE], v->pieceToChar);
     parse_attribute("promotionPieceTypes", v->promotionPieceTypes[BLACK], v->pieceToChar);

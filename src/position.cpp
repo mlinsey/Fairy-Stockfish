@@ -1904,7 +1904,8 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           dp.to[0] = to;
       }
 
-      move_piece(from, to);
+      if (from != to || !crown_jump(m))
+          move_piece(from, to);
   }
 
   // If the moving piece is a pawn do some special extra work
@@ -2246,6 +2247,7 @@ void Position::undo_move(Move m) {
   Piece pc = piece_on(to);
 
   assert(type_of(m) == DROP || empty(from) || type_of(m) == CASTLING || is_gating(m)
+         || (crown_jump(m) && from == to)
          || (type_of(m) == PROMOTION && sittuyin_promotion())
          || (is_pass(m) && (pass(us) || var->wallOrMove)));
   assert(type_of(st->capturedPiece) != KING);
@@ -2323,7 +2325,7 @@ void Position::undo_move(Move m) {
   {
       if (type_of(m) == DROP)
           undrop_piece(make_piece(us, in_hand_piece_type(m)), to); // Remove the dropped piece
-      else
+      else if (from != to || !crown_jump(m))
           move_piece(to, from); // Put the piece back at the source square
 
       if (type_of(m) == JUMP_CAPTURE)

@@ -873,6 +873,7 @@ inline Direction jump_direction(Move m, int step) {
   assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < jump_count(m));
   if (crown_jump(m))
       return crown_direction(crown_path(m) >> (2 * step));
+  assert(rank_of(to_sq(m)) != rank_of(from_sq(m)));
   bool right = (m >> (JUMP_DIRS_SHIFT + step)) & 1;
   return rank_of(to_sq(m)) > rank_of(from_sq(m))
        ? (right ? NORTH_EAST : NORTH_WEST)
