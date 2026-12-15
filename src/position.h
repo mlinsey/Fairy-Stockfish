@@ -1585,7 +1585,7 @@ inline PieceType Position::primary_captured_type(Move m) const {
 }
 
 inline bool Position::captures_extinction_piece(Move m) const {
-  if (extinction_value() != -VALUE_MATE)
+  if (extinction_value() != -VALUE_MATE || extinction_claim() || (var->extinctionPseudoRoyal && !blast_on_capture()))
       return false;
   Color them = ~sideToMove;
   PieceSet extTypes = extinction_piece_types(them);
@@ -1608,6 +1608,8 @@ inline bool Position::captures_extinction_piece(Move m) const {
       for (PieceSet ps = extTypes; ps;)
       {
           PieceType pt = pop_lsb(ps);
+          if (count_with_hand(sideToMove, pt) < var->extinctionOpponentPieceCount)
+              continue;
           if (pt == ALL_PIECES)
           {
               if (count_with_hand(them, ALL_PIECES) - count <= extinction_piece_count())
@@ -1628,9 +1630,13 @@ inline bool Position::captures_extinction_piece(Move m) const {
   if (pc == NO_PIECE)
       return false;
   PieceType pt = type_of(pc);
-  if ((extTypes & pt) && count_with_hand(them, pt) - 1 <= extinction_piece_count())
+  if (   (extTypes & pt)
+      && count_with_hand(them, pt) - 1 <= extinction_piece_count()
+      && count_with_hand(sideToMove, pt) >= var->extinctionOpponentPieceCount)
       return true;
-  if ((extTypes & ALL_PIECES) && count_with_hand(them, ALL_PIECES) - 1 <= extinction_piece_count())
+  if (   (extTypes & ALL_PIECES)
+      && count_with_hand(them, ALL_PIECES) - 1 <= extinction_piece_count()
+      && count_with_hand(sideToMove, ALL_PIECES) >= var->extinctionOpponentPieceCount)
       return true;
   return false;
 }

@@ -846,8 +846,8 @@ namespace {
     Bitboard b, weak, defended, nonPawnEnemies, stronglyProtected, safe;
     Score score = SCORE_ZERO;
 
-    // Bonuses for variants with mandatory captures (antichess-style losing variants)
-    if (pos.must_capture(Us) && pos.extinction_value() == VALUE_MATE)
+    // Bonuses for variants with symmetric mandatory captures (antichess-style variants)
+    if (pos.must_capture(WHITE) && pos.must_capture(BLACK))
     {
         // Penalties for possible captures
         Bitboard captures = attackedBy[Us][ALL_PIECES] & pos.pieces(Them);

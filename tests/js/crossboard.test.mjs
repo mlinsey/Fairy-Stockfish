@@ -376,6 +376,19 @@ assert.match(
   );
   wipeWithReserve.delete();
 
+  // Quiescence must also recognize immobility for mixed armies (e.g. boxed-in promoted bishop + blocked checker)
+  const mixedStalemate = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/8/8/1m6/b2K4[] w - - 0 1",
+  );
+  const mixedTop = mixedStalemate.candidateMoves(1, 0, 1).split("\n")[0];
+  assert.equal(
+    mixedTop,
+    "d1c1 mate 1",
+    "immobilizing a mixed checkers army with a promoted piece must score as mate in 1 at depth 1",
+  );
+  mixedStalemate.delete();
+
   // Reserve drop allowed when no capture is available, restricted to ranks 5-8 dark squares
   const reserve = new ffish.Board(
     "crossboard-checkers",

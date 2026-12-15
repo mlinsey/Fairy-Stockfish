@@ -83,7 +83,7 @@ MovePicker::MovePicker(const Position& p, Move ttm, Depth d, const ButterflyHist
 
   stage = (pos.checkers() ? EVASION_TT : QSEARCH_TT) +
           !(   ttm
-            && (pos.checkers() || (pos.must_capture() && pos.has_capture()) || depth > DEPTH_QS_RECAPTURES || to_sq(ttm) == recaptureSquare)
+            && (pos.checkers() || (pos.must_capture() && !pos.must_capture(~pos.side_to_move()) && pos.has_capture()) || depth > DEPTH_QS_RECAPTURES || to_sq(ttm) == recaptureSquare)
             && pos.pseudo_legal(ttm));
 }
 
@@ -110,7 +110,7 @@ void MovePicker::score() {
   for (auto& m : *this)
       if constexpr (Type == CAPTURES)
           m.value =  int(pos.captured_value(m, MG)) * 6
-                   + (pos.captures_extinction_piece(m) ? 100000 : 0)
+                   + ((pos.checker_jump_types() && pos.captures_extinction_piece(m)) ? 100000 : 0)
                    + (*gateHistory)[pos.side_to_move()][gating_square(m)]
                    + (*captureHistory)[pos.moved_piece(m)][to_sq(m)][pos.primary_captured_type(m)];
 
@@ -252,7 +252,7 @@ top:
 
   case QCAPTURE:
       if (select<Best>([&](){ return   depth > DEPTH_QS_RECAPTURES
-                                    || (pos.must_capture() && pos.has_capture())
+                                    || (pos.must_capture() && !pos.must_capture(~pos.side_to_move()) && pos.has_capture())
                                     || to_sq(*cur) == recaptureSquare; }))
           return *(cur - 1);
 

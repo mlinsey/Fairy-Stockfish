@@ -130,7 +130,7 @@ namespace {
         bonus += pieceCount[Us][pt1] * v;
     }
 
-    if (pos.must_capture(Us) && pos.extinction_value() == VALUE_MATE)
+    if (pos.must_capture(WHITE) && pos.must_capture(BLACK))
         bonus +=  (make_score(mg_value(QuadraticOurs[PAWN][PAWN]), 0) * pieceCount[Us][PAWN]
                    + 3 * QuadraticOurs[KNIGHT][PAWN] * pieceCount[Us][KNIGHT]
                    + QuadraticOurs[QUEEN][PAWN] * pieceCount[Us][QUEEN]) * pieceCount[Us][PAWN]

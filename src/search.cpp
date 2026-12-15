@@ -1580,29 +1580,63 @@ moves_loop: // When in check, search starts from here
                             : (tte->bound() & BOUND_UPPER)))
         return ttValue;
 
-    const bool forcedCapture = !ss->inCheck && pos.must_capture() && pos.has_capture();
+    const bool forcedCapture =   !ss->inCheck
+                              && pos.must_capture()
+                              && !pos.must_capture(~pos.side_to_move())
+                              && pos.has_capture();
 
     // Detect terminal immobility before stand pat when stalemate is decisive
-    // (is_game_end() excludes stalemates, so e.g. capturing the last piece
-    // when no reserve drop is available must score as mate instead of stand pat).
+    // (is_game_end() excludes stalemates, so e.g. capturing or boxing in the
+    // last mobile pieces when no reserve drop is available scores as mate).
     if (!ss->inCheck && !forcedCapture && pos.stalemate_value() != VALUE_DRAW)
     {
         Color us = pos.side_to_move();
         bool checkNoMoves = !pos.pieces(us);
         if (!checkNoMoves && pos.checker_jump_types())
         {
+            bool hasMove = false;
+            if (pos.piece_drops() && pos.count_in_hand(us, ALL_PIECES))
+            {
+                for (PieceSet ps = pos.piece_types(); ps && !hasMove;)
+                {
+                    PieceType pt = pop_lsb(ps);
+                    if (pos.count_in_hand(us, pt) && (pos.drop_region(us, pt) & ~pos.pieces()))
+                        hasMove = true;
+                }
+            }
             Bitboard checkerBB = 0;
             for (PieceSet ps = pos.checker_jump_types(); ps;)
                 checkerBB |= pos.pieces(us, pop_lsb(ps));
-            if (checkerBB && pos.pieces(us) == checkerBB)
+            if (!hasMove && checkerBB)
             {
                 Bitboard quiet = (us == WHITE
                                   ? (shift<NORTH_EAST>(checkerBB) | shift<NORTH_WEST>(checkerBB))
                                   : (shift<SOUTH_EAST>(checkerBB) | shift<SOUTH_WEST>(checkerBB)))
                                  & ~pos.pieces() & pos.board_bb();
-                if (!quiet)
-                    checkNoMoves = true;
+                if (quiet)
+                    hasMove = true;
             }
+            if (!hasMove)
+            {
+                Bitboard others = pos.pieces(us) & ~checkerBB;
+                while (others && !hasMove)
+                {
+                    Square sq = pop_lsb(others);
+                    PieceType pt = type_of(pos.piece_on(sq));
+                    if (pt == PAWN)
+                    {
+                        Square step = sq + pawn_push(us);
+                        if (is_ok(step) && (pos.board_bb() & step) && pos.empty(step))
+                            hasMove = true;
+                        else if (pawn_attacks_bb(us, sq) & pos.pieces(~us))
+                            hasMove = true;
+                    }
+                    else if (pos.moves_from(us, pt, sq) & ~pos.pieces(us))
+                        hasMove = true;
+                }
+            }
+            if (!hasMove)
+                checkNoMoves = true;
         }
         if (checkNoMoves && !MoveList<LEGAL>(pos).size())
             return pos.stalemate_value(ss->ply);
@@ -1679,6 +1713,7 @@ moves_loop: // When in check, search starts from here
       if (    bestValue > VALUE_TB_LOSS_IN_MAX_PLY
           && !givesCheck
           && !forcedCapture
+          && !(pos.extinction_piece_types(~pos.side_to_move()) & type_of(pos.piece_on(to_sq(move))))
           && !pos.captures_extinction_piece(move)
           &&  futilityBase > -VALUE_KNOWN_WIN
           &&  promotion_type(move) == NO_PIECE_TYPE)
