@@ -789,16 +789,48 @@ constexpr Direction pawn_push(Color c) {
   return c == WHITE ? NORTH : SOUTH;
 }
 
-constexpr MoveType type_of(Move m) {
-  return MoveType(m & (15 << (2 * SQUARE_BITS)));
+// On an 8x8 board every victim is on an interior square of the same
+// file and rank parity as every other victim: at most 3 x 3 distinct jumps.
+// Crowns never promote. Use the destination and promotion fields for two
+// bits per hop (east, north) and a high stop bit. The origin stays in place.
+constexpr int MAX_CHECKER_JUMPS = 9;
+constexpr int CROWN_TAG = 9 << (2 * SQUARE_BITS);
+constexpr int PATH_SHIFT = SQUARE_BITS + MOVE_TYPE_BITS;
+static_assert(PATH_SHIFT + 2 * MAX_CHECKER_JUMPS + 1 <= 31);
+
+constexpr bool crown_jump(Move m) {
+  return (m & (15 << (2 * SQUARE_BITS))) == CROWN_TAG;
 }
 
-constexpr Square to_sq(Move m) {
-  return Square(m & SQUARE_BIT_MASK);
+constexpr MoveType type_of(Move m) {
+  return crown_jump(m) ? JUMP_CAPTURE : MoveType(m & (15 << (2 * SQUARE_BITS)));
+}
+
+constexpr Move make_crown_jump(Square from, int count, int dirs) {
+  int path = dirs | (1 << (2 * count));
+  return Move(CROWN_TAG | (from << SQUARE_BITS) | (path & SQUARE_BIT_MASK)
+              | ((path & ~SQUARE_BIT_MASK) << PATH_SHIFT));
+}
+
+constexpr int crown_path(Move m) {
+  return (m & SQUARE_BIT_MASK) | ((m >> PATH_SHIFT) & ~SQUARE_BIT_MASK);
+}
+
+constexpr Direction crown_direction(int path) {
+  return Direction((path & 2 ? NORTH : SOUTH) + (path & 1 ? EAST : WEST));
 }
 
 constexpr Square from_sq(Move m) {
   return type_of(m) == DROP ? SQ_NONE : Square((m >> SQUARE_BITS) & SQUARE_BIT_MASK);
+}
+
+constexpr Square to_sq(Move m) {
+  if (!crown_jump(m))
+      return Square(m & SQUARE_BIT_MASK);
+  int to = from_sq(m);
+  for (int path = crown_path(m); path > 1; path >>= 2)
+      to += 2 * crown_direction(path);
+  return Square(to);
 }
 
 inline int from_to(Move m) {
@@ -806,7 +838,7 @@ inline int from_to(Move m) {
 }
 
 inline PieceType promotion_type(Move m) {
-  return (type_of(m) == PROMOTION || type_of(m) == JUMP_CAPTURE)
+  return !crown_jump(m) && (type_of(m) == PROMOTION || type_of(m) == JUMP_CAPTURE)
        ? PieceType((m >> (2 * SQUARE_BITS + MOVE_TYPE_BITS)) & (PIECE_TYPE_NB - 1))
        : NO_PIECE_TYPE;
 }
@@ -827,17 +859,24 @@ static_assert(JUMP_DIRS_SHIFT + 4 <= 31, "Jump move encoding exceeds 31 bits");
 
 inline int jump_count(Move m) {
   assert(type_of(m) == JUMP_CAPTURE);
+  if (crown_jump(m))
+  {
+      int count = 0;
+      for (int path = crown_path(m); path > 1; path >>= 2)
+          ++count;
+      return count;
+  }
   return ((m >> JUMP_COUNT_SHIFT) & 3) + 1;
 }
 
-inline bool jump_dir_right(Move m, int step) {
-  assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < 4);
-  return bool((m >> (JUMP_DIRS_SHIFT + step)) & 1);
-}
-
-constexpr Direction checker_jump_dir(Color us, bool right) {
-  return us == WHITE ? (right ? NORTH_EAST : NORTH_WEST)
-                     : (right ? SOUTH_EAST : SOUTH_WEST);
+inline Direction jump_direction(Move m, int step) {
+  assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < jump_count(m));
+  if (crown_jump(m))
+      return crown_direction(crown_path(m) >> (2 * step));
+  bool right = (m >> (JUMP_DIRS_SHIFT + step)) & 1;
+  return rank_of(to_sq(m)) > rank_of(from_sq(m))
+       ? (right ? NORTH_EAST : NORTH_WEST)
+       : (right ? SOUTH_EAST : SOUTH_WEST);
 }
 
 constexpr Move make_jump(Square from, Square to, int count, int dirs, PieceType prom = NO_PIECE_TYPE) {
@@ -892,7 +931,7 @@ inline bool is_custom(PieceType pt) {
 }
 
 inline bool is_ok(Move m) {
-  return from_sq(m) != to_sq(m) || type_of(m) == PROMOTION || type_of(m) == SPECIAL; // Catch MOVE_NULL and MOVE_NONE
+  return crown_jump(m) || from_sq(m) != to_sq(m) || type_of(m) == PROMOTION || type_of(m) == SPECIAL; // Catch MOVE_NULL and MOVE_NONE
 }
 
 inline int dist(Direction d) {

@@ -978,11 +978,12 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
           {
               int f = int(file_of(s));
               int r = int(rank_of(s));
-              int dy = c == WHITE ? 1 : -1;
               if (f > int(FILE_A) && f < int(max_file()) && r > int(RANK_1) && r < int(max_rank()))
               {
+                  for (int dy : {-1, 1})
                   for (int dx : {-1, 1})
                   {
+                      if (!checker_crown(pt) && dy != (c == WHITE ? 1 : -1)) continue;
                       Square from = make_square(File(f - dx), Rank(r - dy));
                       Square land = make_square(File(f + dx), Rank(r + dy));
                       if ((pieces(c, pt) & from) && !(occupied & land))
@@ -1626,7 +1627,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   Piece captured = piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to);
   if (to == from)
   {
-      assert((type_of(m) == PROMOTION && sittuyin_promotion()) || (is_pass(m) && (pass(us) || var->wallOrMove )));
+      assert(crown_jump(m) || (type_of(m) == PROMOTION && sittuyin_promotion()) || (is_pass(m) && (pass(us) || var->wallOrMove )));
       captured = NO_PIECE;
   }
   st->capturedpromoted = is_promoted(to);
@@ -1659,7 +1660,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       int count = jump_count(m);
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           Square mid = cur + dir;
           Square next = mid + dir;
           Piece jumped = piece_on(mid);
@@ -2472,7 +2473,7 @@ Key Position::key_after(Move m) const {
       int count = jump_count(m);
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(sideToMove, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           Square mid = cur + dir;
           Piece jumped = piece_on(mid);
           if (jumped)

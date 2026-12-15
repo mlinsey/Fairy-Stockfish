@@ -295,7 +295,8 @@ namespace {
     constexpr Color Them = ~Us;
     constexpr int dy = Us == WHITE ? 1 : -1;
     const Bitboard pawnPromZone = pos.pawn_promotion_zone(Us);
-    const bool canPromote = bool(pos.promotion_pawn_types(Us) & pt);
+    const bool crown = pos.checker_crown(pt);
+    const bool canPromote = !crown && bool(pos.promotion_pawn_types(Us) & pt);
     const Bitboard boardMask = pos.board_bb(Us, pt);
 
     Bitboard bb = pos.pieces(Us, pt);
@@ -306,9 +307,11 @@ namespace {
         int r0 = int(rank_of(from));
 
         // Quiet diagonal steps (and quiet promotions on the far rank)
-        int y1 = r0 + dy;
-        if (y1 >= int(RANK_1) && y1 <= int(pos.max_rank()))
+        for (int step : {dy, -dy})
         {
+            int y1 = r0 + step;
+            if ((!crown && step != dy) || y1 < int(RANK_1) || y1 > int(pos.max_rank()))
+                continue;
             for (int dx : {-1, 1})
             {
                 int x1 = f0 + dx;
@@ -334,11 +337,13 @@ namespace {
             }
         }
 
-        // Jump captures (1 to 4 chained forward diagonal hops)
+        // Every complete path is a separate move, including cycles.
         if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
         {
             auto emit_jump = [&](Square to, int count, int dirs, bool stopsEarly) {
-                if (!stopsEarly && canPromote && (pawnPromZone & to))
+                if (crown)
+                    *moveList++ = make_crown_jump(from, count, dirs);
+                else if (!stopsEarly && canPromote && (pawnPromZone & to))
                 {
                     for (PieceSet ps = pos.promotion_piece_types(Us); ps;)
                     {
@@ -353,14 +358,18 @@ namespace {
                     *moveList++ = make_jump(from, to, count, dirs);
             };
 
-            auto visit = [&](auto&& self, Square cur, int count, int dirs) -> void {
+            auto visit = [&](auto&& self, Square cur, int count, int dirs, Bitboard taken) -> void {
                 bool jumped = false;
                 int f = int(file_of(cur));
                 int r = int(rank_of(cur));
-                int ny1 = r + dy;
-                int ny2 = r + 2 * dy;
-                if (count < 4 && ny2 >= int(RANK_1) && ny2 <= int(pos.max_rank()))
+                for (int step : {dy, -dy})
                 {
+                    if (!crown && (step != dy || count >= 4))
+                        continue;
+                    int ny1 = r + step;
+                    int ny2 = r + 2 * step;
+                    if (ny2 < int(RANK_1) || ny2 > int(pos.max_rank()))
+                        continue;
                     for (int right = 0; right <= 1; ++right)
                     {
                         int dx = right ? 1 : -1;
@@ -371,10 +380,12 @@ namespace {
                         Square mid = make_square(File(nx1), Rank(ny1));
                         Square land = make_square(File(nx2), Rank(ny2));
                         Piece adj = pos.piece_on(mid);
-                        if (adj == NO_PIECE || color_of(adj) != Them || !pos.empty(land) || !(boardMask & land))
+                        if (adj == NO_PIECE || color_of(adj) != Them || (taken & mid)
+                            || (land != from && !pos.empty(land)) || !(boardMask & land))
                             continue;
                         jumped = true;
-                        int nextDirs = dirs | (right << count);
+                        int hop = right | (step > 0 ? 2 : 0);
+                        int nextDirs = dirs | (crown ? hop << (2 * count) : right << count);
                         int nextCount = count + 1;
                         bool isExtinction =    pos.extinction_value() == -VALUE_MATE
                                             && (pos.extinction_piece_types(Them) & type_of(adj))
@@ -382,14 +393,14 @@ namespace {
                         if (isExtinction)
                             emit_jump(land, nextCount, nextDirs, true);
                         else
-                            self(self, land, nextCount, nextDirs);
+                            self(self, land, nextCount, nextDirs, taken | mid);
                     }
                 }
                 if (!jumped && count > 0)
                     emit_jump(cur, count, dirs, false);
             };
 
-            visit(visit, from, 0, 0);
+            visit(visit, from, 0, 0, 0);
         }
     }
 

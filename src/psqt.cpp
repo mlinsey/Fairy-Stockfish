@@ -201,8 +201,9 @@ void init(const Variant* v) {
       {
           if (v->checkerJumpTypes & pt)
           {
-              PieceValue[MG][make_piece(WHITE, pt)] = PieceValue[MG][make_piece(BLACK, pt)] = CheckerValueMg;
-              PieceValue[EG][make_piece(WHITE, pt)] = PieceValue[EG][make_piece(BLACK, pt)] = CheckerValueEg;
+              int weight = (v->checkerCrownTypes & pt) ? 2 : 1;
+              PieceValue[MG][make_piece(WHITE, pt)] = PieceValue[MG][make_piece(BLACK, pt)] = Value(weight * CheckerValueMg);
+              PieceValue[EG][make_piece(WHITE, pt)] = PieceValue[EG][make_piece(BLACK, pt)] = Value(weight * CheckerValueEg);
           }
           else
           {
@@ -338,6 +339,7 @@ void init(const Variant* v) {
                                  : pt == KING  ? KingBonus[std::clamp(Rank(r - pawnRank + 1), RANK_1, RANK_8)][std::min(f, FILE_D)] * (1 + v->capturesToHand)
                                  : pt <= QUEEN ? Bonus[pc][std::min(r, RANK_8)][std::min(f, FILE_D)] * (1 + v->blastOnCapture)
                                  : pt == HORSE ? Bonus[KNIGHT][std::min(r, RANK_8)][std::min(f, FILE_D)]
+                                 : (v->checkerCrownTypes & pt) ? make_score(5, 5) * (2 * f - v->maxFile)
                                  : (v->checkerJumpTypes & pt) ? CheckerRankBonus[std::min(int(r), 7)] + make_score(5, 5) * (2 * f - v->maxFile)
                                  : pt == COMMONER && v->extinctionValue == -VALUE_MATE && (anyExtinction & COMMONER) ? KingBonus[std::clamp(Rank(r - pawnRank + 1), RANK_1, RANK_8)][std::min(f, FILE_D)]
                                  : isSlider    ? make_score(5, 5) * (2 * f + std::max(std::min(r, Rank(v->maxRank - r)), RANK_1) - v->maxFile - 1)

@@ -523,14 +523,12 @@ string UCI::move(const Position& pos, Move m) {
 
   if (type_of(m) == JUMP_CAPTURE)
   {
-      assert(rank_of(to) != rank_of(from));
-      Color us = rank_of(to) > rank_of(from) ? WHITE : BLACK;
       Square cur = from;
       int count = jump_count(m);
       string move = UCI::square(pos, cur);
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           cur = cur + dir + dir;
           move += UCI::square(pos, cur);
       }

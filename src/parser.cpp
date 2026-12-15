@@ -406,6 +406,10 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("promotionPawnTypesWhite", v->promotionPawnTypes[WHITE], v->pieceToChar);
     parse_attribute("promotionPawnTypesBlack", v->promotionPawnTypes[BLACK], v->pieceToChar);
     parse_attribute("checkerJumpTypes", v->checkerJumpTypes, v->pieceToChar);
+    parse_attribute("checkerCrownTypes", v->checkerCrownTypes, v->pieceToChar);
+    if (v->maxRank > RANK_8 || v->maxFile > FILE_H)
+        v->checkerCrownTypes = NO_PIECE_SET;
+    v->checkerJumpTypes |= v->checkerCrownTypes;
     parse_attribute("promotionPieceTypes", v->promotionPieceTypes[WHITE], v->pieceToChar);
     parse_attribute("promotionPieceTypes", v->promotionPieceTypes[BLACK], v->pieceToChar);
     parse_attribute("promotionPieceTypesWhite", v->promotionPieceTypes[WHITE], v->pieceToChar);

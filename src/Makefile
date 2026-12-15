@@ -440,8 +440,9 @@ ifeq ($(COMP),clang)
 endif
 
 ifeq ($(KERNEL),Darwin)
-	CXXFLAGS += -arch $(arch) -mmacosx-version-min=10.14
-	LDFLAGS += -arch $(arch) -mmacosx-version-min=10.14
+	macos_min = $(if $(filter arm64,$(arch)),11.0,10.14)
+	CXXFLAGS += -arch $(arch) -mmacosx-version-min=$(macos_min)
+	LDFLAGS += -arch $(arch) -mmacosx-version-min=$(macos_min)
 	XCRUN = xcrun
 endif
 

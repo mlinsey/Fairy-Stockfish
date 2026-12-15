@@ -204,6 +204,9 @@ inline Disambiguation disambiguation_level(const Position& pos, Move m, Notation
     if (type_of(m) == DROP)
         return NO_DISAMBIGUATION;
 
+    if (crown_jump(m))
+        return SQUARE_DISAMBIGUATION;
+
     // NOTATION_LAN and Janggi always use disambiguation
     if (n == NOTATION_LAN || n == NOTATION_THAI_LAN || n == NOTATION_JANGGI)
         return SQUARE_DISAMBIGUATION;
@@ -311,13 +314,11 @@ inline const std::string move_to_san(Position& pos, Move m, Notation n) {
 
         if (type_of(m) == JUMP_CAPTURE)
         {
-            assert(rank_of(to) != rank_of(from));
-            Color mover = rank_of(to) > rank_of(from) ? WHITE : BLACK;
             Square cur = from;
             int count = jump_count(m);
             for (int i = 0; i < count; ++i)
             {
-                Direction dir = checker_jump_dir(mover, jump_dir_right(m, i));
+                Direction dir = jump_direction(m, i);
                 cur = cur + dir + dir;
                 san += 'x' + square(pos, cur, n);
             }

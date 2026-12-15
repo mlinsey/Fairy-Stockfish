@@ -239,7 +239,7 @@ assert.match(
   );
   assert.deepEqual(
     chain.legalMoves().split(" ").sort(),
-    ["c5e3c1b", "c5e3c1n", "c5e3c1q", "c5e3c1r"],
+    ["c5e3c1b", "c5e3c1n", "c5e3c1q", "c5e3c1r", "c5e3c1z"],
     "forced multi-jump must require continuation and promote on rank 1",
   );
   // SAN must preserve intermediate landings and promotion suffixes distinctly
@@ -272,6 +272,46 @@ assert.match(
     "multi-jump must remove every jumped piece and promote at destination",
   );
   chain.delete();
+
+  const loop = new ffish.Board(
+    "crossboard-checkers",
+    "7K/8/8/8/1P1P4/z7/1P1P4/8[m] b - - 0 1",
+  );
+  const original = loop.fen();
+  const routes = ["a3c1e3c5a3", "a3c5e3c1a3"];
+  assert.deepEqual(loop.legalMoves().split(" ").sort(), routes);
+  assert.ok(routes.includes(loop.bestMove(3, 0, 20)));
+  for (const route of routes) {
+    assert.equal(loop.pushSan(loop.sanMove(route)), true);
+    assert.equal(loop.moveStack(), route);
+    assert.equal(loop.fen(), "7K/8/8/8/8/z7/8/8[m] w - - 0 2");
+    loop.pop();
+    assert.equal(loop.fen(), original);
+  }
+  loop.delete();
+
+  const crown = new ffish.Board(
+    "crossboard-checkers",
+    "7K/8/1m1m1m2/8/1m1m1m2/8/1m1m1m2/Z7[] w - - 0 1",
+  );
+  const longest = "a1c3e1g3e5c3a5c7e5g7";
+  assert.ok(crown.legalMoves().includes("h8g8"), "Chess may decline a jump");
+  assert.equal(crown.push("a1c3e1"), false);
+  assert.equal(crown.push(longest), true);
+  assert.equal(crown.moveStack(), longest);
+  assert.equal(crown.fen(), "7K/6Z1/8/8/8/8/8/8[] b - - 0 1");
+  crown.pop();
+  assert.ok(crown.legalMoves().split(" ").includes(longest));
+  crown.delete();
+
+  const pawn = new ffish.Board(
+    "crossboard-checkers",
+    "8/P7/8/8/8/8/1m6/7K[] w - - 0 1",
+  );
+  assert.equal(pawn.push("a7a8z"), true);
+  assert.equal(pawn.push("b2a1z"), true);
+  assert.ok(pawn.legalMoves().split(" ").includes("a8b7"));
+  pawn.delete();
 
   // Jumping the chess king stops immediately without promoting on rank 1,
   // and moveStack() remains accurate after turn flips.

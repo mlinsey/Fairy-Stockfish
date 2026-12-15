@@ -71,10 +71,10 @@ struct StateInfo {
   Piece      capturedPiece;
   Square     captureSquare; // when != to_sq, e.g., en passant
   int        jumpCapturedCount;
-  Square     jumpCapturedSquares[4];
-  Piece      jumpCapturedPieces[4];
-  bool       jumpCapturedPromoted[4];
-  Piece      jumpUnpromotedCapturedPieces[4];
+  Square     jumpCapturedSquares[MAX_CHECKER_JUMPS];
+  Piece      jumpCapturedPieces[MAX_CHECKER_JUMPS];
+  bool       jumpCapturedPromoted[MAX_CHECKER_JUMPS];
+  Piece      jumpUnpromotedCapturedPieces[MAX_CHECKER_JUMPS];
   Piece      promotionPawn;
   Bitboard   nonSlidingRiders;
   Bitboard   flippedPieces;
@@ -175,6 +175,7 @@ public:
   bool must_capture() const;
   bool must_capture(Color c) const;
   PieceSet checker_jump_types() const;
+  bool checker_crown(PieceType pt) const { return bool(var->checkerCrownTypes & pt); }
   bool has_capture() const;
   bool must_drop() const;
   bool piece_drops() const;
@@ -1350,19 +1351,22 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
       Bitboard targets = 0;
       int f = int(file_of(s));
       int r = int(rank_of(s));
-      int dy = c == WHITE ? 1 : -1;
-      int y2 = r + 2 * dy;
-      if (y2 >= int(RANK_1) && y2 <= int(max_rank()))
+      for (int dy : {-1, 1})
       {
-          for (int dx : {-1, 1})
+          if (!checker_crown(pt) && dy != (c == WHITE ? 1 : -1)) continue;
+          int y2 = r + 2 * dy;
+          if (y2 >= int(RANK_1) && y2 <= int(max_rank()))
           {
-              int x2 = f + 2 * dx;
-              if (x2 >= int(FILE_A) && x2 <= int(max_file()))
+              for (int dx : {-1, 1})
               {
-                  Square mid = make_square(File(f + dx), Rank(r + dy));
-                  Square land = make_square(File(x2), Rank(y2));
-                  if (!(byTypeBB[ALL_PIECES] & land))
-                      targets |= square_bb(mid);
+                  int x2 = f + 2 * dx;
+                  if (x2 >= int(FILE_A) && x2 <= int(max_file()))
+                  {
+                      Square mid = make_square(File(f + dx), Rank(r + dy));
+                      Square land = make_square(File(x2), Rank(y2));
+                      if (!(byTypeBB[ALL_PIECES] & land))
+                          targets |= square_bb(mid);
+                  }
               }
           }
       }
@@ -1543,12 +1547,11 @@ inline Value Position::captured_value(Move m, Phase ph) const {
   if (type_of(m) == JUMP_CAPTURE)
   {
       Value total = VALUE_ZERO;
-      Color us = sideToMove;
       Square cur = from_sq(m);
       int count = jump_count(m);
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           Square mid = cur + dir;
           total += PieceValue[ph][piece_on(mid)];
           cur = mid + dir;
@@ -1564,12 +1567,11 @@ inline PieceType Position::primary_captured_type(Move m) const {
   {
       PieceType best = NO_PIECE_TYPE;
       Value bestVal = Value(-1);
-      Color us = sideToMove;
       Square cur = from_sq(m);
       int count = jump_count(m);
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           Square mid = cur + dir;
           Piece pc = piece_on(mid);
           if (pc != NO_PIECE && PieceValue[MG][pc] > bestVal)
@@ -1593,13 +1595,12 @@ inline bool Position::captures_extinction_piece(Move m) const {
       return false;
   if (type_of(m) == JUMP_CAPTURE)
   {
-      Color us = sideToMove;
       Square cur = from_sq(m);
       int count = jump_count(m);
-      PieceType jumpedTypes[4] = { NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE };
+      PieceType jumpedTypes[MAX_CHECKER_JUMPS] = {};
       for (int i = 0; i < count; ++i)
       {
-          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Direction dir = jump_direction(m, i);
           Square mid = cur + dir;
           Piece pc = piece_on(mid);
           jumpedTypes[i] = type_of(pc);
@@ -1723,6 +1724,7 @@ inline void Position::remove_piece(Square s) {
 
 inline void Position::move_piece(Square from, Square to) {
 
+  if (from == to) return;
   Piece pc = board[from];
   Bitboard fromTo = square_bb(from) ^ to; // from == to needs to cancel out
   byTypeBB[ALL_PIECES] ^= fromTo;
