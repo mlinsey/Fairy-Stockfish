@@ -71,10 +71,10 @@ struct StateInfo {
   Piece      capturedPiece;
   Square     captureSquare; // when != to_sq, e.g., en passant
   int        jumpCapturedCount;
-  Square     jumpCapturedSquares[3];
-  Piece      jumpCapturedPieces[3];
-  bool       jumpCapturedPromoted[3];
-  Piece      jumpUnpromotedCapturedPieces[3];
+  Square     jumpCapturedSquares[4];
+  Piece      jumpCapturedPieces[4];
+  bool       jumpCapturedPromoted[4];
+  Piece      jumpUnpromotedCapturedPieces[4];
   Piece      promotionPawn;
   Bitboard   nonSlidingRiders;
   Bitboard   flippedPieces;
@@ -160,6 +160,7 @@ public:
   PieceType castling_king_piece(Color c) const;
   PieceSet castling_rook_pieces(Color c) const;
   PieceType king_type() const;
+  PieceType king_type(Color c) const;
   PieceType nnue_king() const;
   Square nnue_king_square(Color c) const;
   bool nnue_use_pockets() const;
@@ -597,7 +598,12 @@ inline PieceSet Position::castling_rook_pieces(Color c) const {
 
 inline PieceType Position::king_type() const {
   assert(var != nullptr);
-  return var->kingType;
+  return var->kingType[sideToMove];
+}
+
+inline PieceType Position::king_type(Color c) const {
+  assert(var != nullptr);
+  return var->kingType[c];
 }
 
 inline PieceType Position::nnue_king() const {
@@ -1369,7 +1375,7 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
       return targets & board_bb(c, pt);
   }
 
-  PieceType movePt = pt == KING ? king_type() : pt;
+  PieceType movePt = pt == KING ? king_type(c) : pt;
   Bitboard b = attacks_bb(c, movePt, s, byTypeBB[ALL_PIECES]);
   // Xiangqi soldier
   if (pt == SOLDIER && !(promoted_soldiers(c) & s))
@@ -1399,7 +1405,7 @@ inline Bitboard Position::moves_from(Color c, PieceType pt, Square s) const {
   if (var->fastAttacks || var->fastAttacks2)
       return moves_bb(c, pt, s, byTypeBB[ALL_PIECES]) & board_bb();
 
-  PieceType movePt = pt == KING ? king_type() : pt;
+  PieceType movePt = pt == KING ? king_type(c) : pt;
   Bitboard b = moves_bb(c, movePt, s, byTypeBB[ALL_PIECES]);
   // Add initial moves
   if (double_step_region(c) & s)
@@ -1596,7 +1602,7 @@ inline bool Position::captures_extinction_piece(Move m) const {
       Color us = sideToMove;
       Square cur = from_sq(m);
       int count = jump_count(m);
-      PieceType jumpedTypes[3] = { NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE };
+      PieceType jumpedTypes[4] = { NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE };
       for (int i = 0; i < count; ++i)
       {
           Direction dir = checker_jump_dir(us, jump_dir_right(m, i));

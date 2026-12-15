@@ -582,11 +582,11 @@ string UCI::move(const Position& pos, Move m) {
 
 Move UCI::to_move(const Position& pos, string& str) {
 
-  if (str.length() == 5 && str[4] == '=')
+  if (str.length() >= 5 && str.back() == '=')
       // shogi moves refraining from promotion might use equals sign
       str.pop_back();
-  else if (str.length() >= 5 && (str.length() % 2 == 1) && isalpha(static_cast<unsigned char>(str.back())))
-      // Promotion piece may be uppercase
+  else if (CurrentProtocol != USI && str.length() >= 5 && isalpha(static_cast<unsigned char>(str.back())))
+      // Promotion piece may be uppercase (including 2-digit ranks like e9e10Q and multi-jumps)
       str.back() = char(tolower(static_cast<unsigned char>(str.back())));
 
   for (const auto& m : MoveList<LEGAL>(pos))

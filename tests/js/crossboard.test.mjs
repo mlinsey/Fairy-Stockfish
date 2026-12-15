@@ -414,6 +414,212 @@ startFen = 4k3/8/8/8/4W3/8/8/4K3 w - - 0 1
     "customPiece25 must remain usable",
   );
   custom25.delete();
+
+  // 4-hop jumps on 9x9 (Shogi x Checkers) and 9x10 (Xiangqi x Checkers)
+  ffish.loadVariantConfig(`
+[fourhop-shogi:fairy]
+maxRank = 9
+maxFile = 9
+pieceToCharTable = -
+king = -
+commoner = k
+shogiPawn = f
+gold = g
+rook = r
+customPiece1 = m:mfF
+checkerJumpTypes = m
+pieceDrops = true
+capturesToHand = true
+capturesToHandWhite = true
+capturesToHandBlack = false
+capturesToHandAsWhite = m:f r:f
+dropRegionWhite = *2 *3 *4 *5 *6 *7 *8
+dropRegionBlack = -
+dropNoDoubled = f
+promotedPieceType = f:g
+promotionRegionWhite = *7 *8 *9
+promotionRegionBlack = *1
+pawnPromotionRegionBlack = *1
+promotionPawnTypesWhite = -
+promotionPawnTypesBlack = m
+promotionPieceTypesBlack = r
+mandatoryPawnPromotion = true
+mustCaptureWhite = false
+mustCaptureBlack = true
+extinctionValue = loss
+extinctionPieceTypesWhite = k
+extinctionPieceTypesBlack = -
+extinctionPieceCount = 0
+stalemateValue = loss
+startFen = m1m1m1m1m/1m1m1m1m1/m1m1m1m1m/9/9/9/9/9/4K4[] b - - 0 1
+
+[fourhop-xiangqi:fairy]
+maxRank = 10
+maxFile = 9
+pieceToCharTable = -
+king = -
+wazir = x
+horse = j
+cannon = c
+rook = r
+customPiece1 = m:mfF
+checkerJumpTypes = m
+mobilityRegionWhiteWazir = d1 e1 f1 d2 e2 f2 d3 e3 f3
+promotionRegionBlack = *1
+pawnPromotionRegionBlack = *1
+promotionPawnTypesWhite = -
+promotionPawnTypesBlack = m
+promotionPieceTypesBlack = r
+mandatoryPawnPromotion = true
+mustCaptureWhite = false
+mustCaptureBlack = true
+extinctionValue = loss
+extinctionPieceTypesWhite = x
+extinctionPieceTypesBlack = -
+extinctionPieceCount = 0
+stalemateValue = loss
+startFen = 1m1m1m1m1/m1m1m1m1m/1m1m1m1m1/9/9/9/9/1C5C1/9/1J2X2J1[] b - - 0 1
+
+[asymmetric-king-test:fairy]
+maxRank = 10
+maxFile = 9
+pieceToCharTable = -
+king = k
+kingTypeWhite = king
+kingTypeBlack = wazir
+pawn = p
+knight = n
+bishop = b
+rook = r
+queen = q
+horse = j
+cannon = c
+elephant = e
+fers = v
+soldier = w
+soldierPromotionRank = 6
+mobilityRegionBlackKing = d8 e8 f8 d9 e9 f9 d10 e10 f10
+mobilityRegionBlackFers = d8 e8 f8 d9 e9 f9 d10 e10 f10
+mobilityRegionBlackElephant = *6 *7 *8 *9 *10
+doubleStep = true
+doubleStepRegionWhite = *2
+doubleStepRegionBlack = -
+enPassantRegion = -
+promotionRegionWhite = *10
+pawnPromotionRegionWhite = *10
+promotionPawnTypesWhite = p
+promotionPieceTypesWhite = qrbn
+mandatoryPawnPromotion = true
+castling = true
+castlingRank = 1
+castlingKingFile = e
+castlingKingsideFile = g
+castlingQueensideFile = c
+castlingRookKingsideFile = h
+castlingRookQueensideFile = a
+flyingGeneral = false
+chasingRule = none
+stalemateValue = loss
+startFen = rjevkvjer/9/1c5c1/w1w1w1w1w/9/9/9/9/PPPPPPPPP/RNBQKBNR1[] w KQ - 0 1
+`);
+
+  // 9x9 four-hop jump chain + push/pop + moveStack + SAN
+  const fourShogi = new ffish.Board(
+    "fourhop-shogi",
+    "m8/1F7/9/3F5/9/5F3/9/7F1/4K4[] b - - 0 1",
+  );
+  assert.deepEqual(
+    fourShogi.legalMoves().split(" "),
+    ["a9c7e5g3i1r"],
+    "9x9 checker must complete a 4-hop jump chain with promotion",
+  );
+  const sanFour = fourShogi.sanMove("a9c7e5g3i1r");
+  assert.equal(fourShogi.pushSan(sanFour), true);
+  assert.equal(fourShogi.moveStack(), "a9c7e5g3i1r");
+  assert.equal(fourShogi.fen(), "9/9/9/9/9/9/9/9/4K3r~[] w - - 0 2");
+  fourShogi.pop();
+  assert.equal(fourShogi.fen(), "m8/1F7/9/3F5/9/5F3/9/7F1/4K4[] b - - 0 1");
+  fourShogi.delete();
+
+  // Promoted Shogi pawn (+F) jumped and undone preserves +F metadata
+  const promoShogiUndo = new ffish.Board(
+    "fourhop-shogi",
+    "m8/1+F7/9/9/9/9/9/9/4K4[] b - - 0 1",
+  );
+  const origShogiPromo = promoShogiUndo.fen(true);
+  assert.equal(promoShogiUndo.push("a9c7"), true);
+  promoShogiUndo.pop();
+  assert.equal(
+    promoShogiUndo.fen(true),
+    origShogiPromo,
+    "pop after jumping a promoted shogi pawn must restore +F metadata",
+  );
+  promoShogiUndo.delete();
+
+  // 9x10 four-hop jump chains (from rank 9 promoting, and from rank 10 landing on rank 2)
+  const fourXq = new ffish.Board(
+    "fourhop-xiangqi",
+    "9/m8/1C7/9/3J5/9/5J3/9/7C1/4X4[] b - - 0 1",
+  );
+  assert.deepEqual(
+    fourXq.legalMoves().split(" "),
+    ["a9c7e5g3i1r"],
+    "9x10 checker must complete a 4-hop jump chain with promotion",
+  );
+  fourXq.delete();
+
+  const rank10Jump = new ffish.Board(
+    "fourhop-xiangqi",
+    "m8/1C7/9/3J5/9/5J3/9/7C1/9/4X4[] b - - 0 1",
+  );
+  assert.deepEqual(
+    rank10Jump.legalMoves().split(" "),
+    ["a10c8e6g4i2"],
+    "9x10 checker starting on rank 10 must complete a 4-hop jump chain",
+  );
+  assert.equal(rank10Jump.push("a10c8e6g4i2"), true);
+  assert.equal(rank10Jump.moveStack(), "a10c8e6g4i2");
+  rank10Jump.delete();
+
+  // Per-color kingType: White king moves 8 ways, Black general moves 4 ways in palace
+  const asymWhite = new ffish.Board(
+    "asymmetric-king-test",
+    "9/4k4/9/9/9/9/9/9/4K4/9[] w - - 0 1",
+  );
+  assert.equal(
+    asymWhite.legalMoves().split(" ").length,
+    8,
+    "White king must have 8 moves on open squares",
+  );
+  asymWhite.delete();
+
+  const asymBlack = new ffish.Board(
+    "asymmetric-king-test",
+    "9/4k4/9/9/9/9/9/9/4K4/9[] b - - 0 1",
+  );
+  assert.deepEqual(
+    asymBlack.legalMoves().split(" ").sort(),
+    ["e9d9", "e9e10", "e9e8", "e9f9"],
+    "Black general must have only 4 orthogonal palace moves",
+  );
+  asymBlack.delete();
+
+  // Diagonal king adjacency: White 8-way king can check Black 4-way general diagonally
+  const diagCheck = new ffish.Board(
+    "asymmetric-king-test",
+    "9/9/4k4/9/4K4/9/9/9/9/9[] w - - 0 1",
+  );
+  assert.equal(diagCheck.push("e6d7"), true, "White king may step diagonally adjacent to Black general");
+  assert.equal(diagCheck.isCheck(), true, "White 8-way king on d7 checks Black 4-way general on e8");
+  diagCheck.delete();
+
+  // Rank-10 uppercase pawn promotion parsing (even-length 6-char UCI like e9e10Q)
+  const rank10Promo = new ffish.Board(
+    "asymmetric-king-test",
+    "3k5/4P4/9/9/9/9/9/9/9/4K4[] w - - 0 1",
+  );
+  assert.equal(rank10Promo.push("e9e10Q"), true, "uppercase rank-10 pawn promotion must parse");
+  rank10Promo.delete();
 }
 
 console.log("crossboard WASM engine tests passed");

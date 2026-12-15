@@ -125,7 +125,7 @@ void on_variant_change(const Option &o) {
             // Janggi palace moves
             if (v->diagonalLines)
             {
-                PieceType pt2 = pt == KING ? v->kingType : pt;
+                PieceType pt2 = pt == KING ? v->kingType[WHITE] : pt;
                 if (pt2 == WAZIR)
                     suffix += "F";
                 else if (pt2 == SOLDIER)
@@ -149,7 +149,7 @@ void on_variant_change(const Option &o) {
                     suffix += "s";
                 suffix += "@" + std::to_string(pt == PAWN && !v->promotionZonePawnDrops && v->promotionRegion[WHITE] ? rank_of(lsb(v->promotionRegion[WHITE])) : v->maxRank + 1);
             }
-            sync_cout << "piece " << v->pieceToChar[pt] << "& " << pieceMap.find(pt == KING ? v->kingType : pt)->second->betza << suffix << sync_endl;
+            sync_cout << "piece " << v->pieceToChar[pt] << "& " << pieceMap.find(pt == KING ? v->kingType[WHITE] : pt)->second->betza << suffix << sync_endl;
             PieceType promType = v->promotedPieceType[pt];
             if (promType)
                 sync_cout << "piece +" << v->pieceToChar[pt] << "& " << pieceMap.find(promType)->second->betza << sync_endl;

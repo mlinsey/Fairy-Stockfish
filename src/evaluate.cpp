@@ -798,7 +798,7 @@ namespace {
                  +       mg_value(mobility[Them] - mobility[Us]) * int(!pos.captures_to_hand())
                  - 873 * !(pos.major_pieces(Them) || pos.captures_to_hand())
                        * 2 / (2 + 2 * pos.check_counting() + 2 * pos.two_boards() + 2 * pos.makpong()
-                                + (pos.king_type() != KING) * (pos.diagonal_lines() ? 1 : 2))
+                                + (pos.king_type(Us) != KING) * (pos.diagonal_lines() ? 1 : 2))
                  - 100 * bool(attackedBy[Us][KNIGHT] & attackedBy[Us][KING])
                  -   6 * mg_value(score) / 8
                  -   4 * kingFlankDefense
@@ -818,7 +818,7 @@ namespace {
     if (pos.check_counting())
         score += make_score(0, mg_value(score) * 2 / (2 + pos.checks_remaining(Them)));
 
-    if (pos.king_type() == WAZIR)
+    if (pos.king_type(Us) == WAZIR)
         score += make_score(0, mg_value(score) / 2);
 
     // For drop games, king danger is independent of game phase, but dependent on material density

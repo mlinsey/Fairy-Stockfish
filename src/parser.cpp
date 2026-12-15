@@ -291,10 +291,10 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
                 {
                     // custom royal piece
                     v->customPiece[CUSTOM_PIECES_ROYAL - CUSTOM_PIECES] = keyValue->second.substr(2);
-                    v->kingType = CUSTOM_PIECES_ROYAL;
+                    v->kingType[WHITE] = v->kingType[BLACK] = CUSTOM_PIECES_ROYAL;
                 }
                 else
-                    v->kingType = KING;
+                    v->kingType[WHITE] = v->kingType[BLACK] = KING;
             }
         }
         // mobility region
@@ -306,6 +306,25 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
             parse_attribute("mobilityRegion" + color + capitalizedPiece, v->mobilityRegion[c][pt]);
             if (parse_attribute("dropRegion" + color + capitalizedPiece, v->dropRegionByType[c][pt]))
                 v->dropRegionByTypeSet[c][pt] = true;
+        }
+    }
+    // per-color royal movement override (e.g., kingTypeBlack = wazir)
+    for (Color c : {WHITE, BLACK})
+    {
+        std::string key = c == WHITE ? "kingTypeWhite" : "kingTypeBlack";
+        const auto& itKingType = config.find(key);
+        if (itKingType != config.end() && !itKingType->second.empty())
+        {
+            bool found = false;
+            for (PieceType pt = PAWN; pt <= KING; ++pt)
+                if (pt != CUSTOM_PIECES_ROYAL && piece_name(pt) == itKingType->second)
+                {
+                    v->kingType[c] = pt;
+                    found = true;
+                    break;
+                }
+            if (DoCheck && !found)
+                std::cerr << key << " - Invalid piece type: " << itKingType->second << std::endl;
         }
     }
     // piece values
@@ -655,16 +674,17 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
             // We can not fully check support for custom king movements at this point,
             // since custom pieces are only initialized on loading of the variant.
             // We will assume this is valid, but it might cause problems later if it's not.
-            if (!is_custom(v->kingType))
-            {
-                const PieceInfo* pi = pieceMap.find(v->kingType)->second;
-                if (   pi->hopper[0][MODALITY_QUIET].size()
-                    || pi->hopper[0][MODALITY_CAPTURE].size()
-                    || std::any_of(pi->steps[0][MODALITY_CAPTURE].begin(),
-                                   pi->steps[0][MODALITY_CAPTURE].end(),
-                                   [](const std::pair<const Direction, int>& d) { return d.second; }))
-                    std::cerr << piece_name(v->kingType) << " is not supported as kingType." << std::endl;
-            }
+            for (Color c : {WHITE, BLACK})
+                if (!is_custom(v->kingType[c]))
+                {
+                    const PieceInfo* pi = pieceMap.find(v->kingType[c])->second;
+                    if (   pi->hopper[0][MODALITY_QUIET].size()
+                        || pi->hopper[0][MODALITY_CAPTURE].size()
+                        || std::any_of(pi->steps[0][MODALITY_CAPTURE].begin(),
+                                       pi->steps[0][MODALITY_CAPTURE].end(),
+                                       [](const std::pair<const Direction, int>& d) { return d.second; }))
+                        std::cerr << piece_name(v->kingType[c]) << " is not supported as kingType." << std::endl;
+                }
         }
         // Options incompatible with royal kings OR pseudo-royal kings. Possible in theory though:
         // 1. In blast variants, moving a (pseudo-)royal blastImmuneType into another piece is legal.

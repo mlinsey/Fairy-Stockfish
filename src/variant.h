@@ -86,7 +86,7 @@ struct Variant {
   File castlingRookQueensideFile = FILE_A; // only has to match if rook is not in corner in non-960 variants
   PieceSet castlingRookPieces[COLOR_NB] = {piece_set(ROOK), piece_set(ROOK)};
   bool oppositeCastling = false;
-  PieceType kingType = KING;
+  PieceType kingType[COLOR_NB] = {KING, KING};
   bool checking = true;
   bool dropChecks = true;
   bool mustCapture[COLOR_NB] = {false, false};

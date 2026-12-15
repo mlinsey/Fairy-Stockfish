@@ -359,7 +359,7 @@ namespace {
                 int r = int(rank_of(cur));
                 int ny1 = r + dy;
                 int ny2 = r + 2 * dy;
-                if (count < 3 && ny2 >= int(RANK_1) && ny2 <= int(pos.max_rank()))
+                if (count < 4 && ny2 >= int(RANK_1) && ny2 <= int(pos.max_rank()))
                 {
                     for (int right = 0; right <= 1; ++right)
                     {

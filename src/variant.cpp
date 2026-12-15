@@ -369,7 +369,7 @@ namespace {
         v->add_piece(COMMONER, 'm');
         v->remove_piece(KNIGHT);
         v->startFen = "rmbqkbmr/pppppppp/8/8/8/8/PPPPPPPP/RMBQKBMR w KQkq - 0 1";
-        v->kingType = KNIGHT;
+        v->kingType[WHITE] = v->kingType[BLACK] = KNIGHT;
         v->castlingKingPiece[WHITE] = v->castlingKingPiece[BLACK] = KING;
         v->promotionPieceTypes[WHITE] = piece_set(COMMONER) | QUEEN | ROOK | BISHOP;
         v->promotionPieceTypes[BLACK] = piece_set(COMMONER) | QUEEN | ROOK | BISHOP;
@@ -1236,7 +1236,7 @@ namespace {
         v->startFen = "rcnkncr/p1ppp1p/7/7/7/P1PPP1P/RCNKNCR w - - 0 1";
         v->mobilityRegion[WHITE][KING] = (Rank1BB | Rank2BB | Rank3BB) & (FileCBB | FileDBB | FileEBB);
         v->mobilityRegion[BLACK][KING] = (Rank5BB | Rank6BB | Rank7BB) & (FileCBB | FileDBB | FileEBB);
-        v->kingType = WAZIR;
+        v->kingType[WHITE] = v->kingType[BLACK] = WAZIR;
         v->doubleStep = false;
         v->castling = false;
         v->stalemateValue = -VALUE_MATE;
@@ -1993,12 +1993,12 @@ Variant* Variant::conclude() {
           restrictedMobility = true;
     }
     fastAttacks =  !(pieceTypes & ~(CHESS_PIECES | COMMON_FAIRY_PIECES))
-                  && kingType == KING
+                  && kingType[WHITE] == KING && kingType[BLACK] == KING
                   && !restrictedMobility
                   && !cambodianMoves
                   && !diagonalLines;
     fastAttacks2 =  !(pieceTypes & ~(SHOGI_PIECES | COMMON_STEP_PIECES))
-                  && kingType == KING
+                  && kingType[WHITE] == KING && kingType[BLACK] == KING
                   && !restrictedMobility
                   && !cambodianMoves
                   && !diagonalLines;
@@ -2101,7 +2101,7 @@ Variant* Variant::conclude() {
                     && !capturesToHand
                     && !twoBoards
                     && !restrictedMobility
-                    && kingType == KING
+                    && kingType[WHITE] == KING && kingType[BLACK] == KING
                    )
                  ? endgameEval : NO_EG_EVAL;
 

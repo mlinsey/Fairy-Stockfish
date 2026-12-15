@@ -823,15 +823,15 @@ inline Square gating_square(Move m) {
 
 constexpr int JUMP_COUNT_SHIFT = 2 * SQUARE_BITS + MOVE_TYPE_BITS + PIECE_TYPE_BITS;
 constexpr int JUMP_DIRS_SHIFT  = JUMP_COUNT_SHIFT + 2;
-static_assert(JUMP_DIRS_SHIFT + 3 <= 31, "Jump move encoding exceeds 31 bits");
+static_assert(JUMP_DIRS_SHIFT + 4 <= 31, "Jump move encoding exceeds 31 bits");
 
 inline int jump_count(Move m) {
   assert(type_of(m) == JUMP_CAPTURE);
-  return (m >> JUMP_COUNT_SHIFT) & 3;
+  return ((m >> JUMP_COUNT_SHIFT) & 3) + 1;
 }
 
 inline bool jump_dir_right(Move m, int step) {
-  assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < 3);
+  assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < 4);
   return bool((m >> (JUMP_DIRS_SHIFT + step)) & 1);
 }
 
@@ -842,7 +842,7 @@ constexpr Direction checker_jump_dir(Color us, bool right) {
 
 constexpr Move make_jump(Square from, Square to, int count, int dirs, PieceType prom = NO_PIECE_TYPE) {
   return Move(  (dirs << JUMP_DIRS_SHIFT)
-              + (count << JUMP_COUNT_SHIFT)
+              + ((count - 1) << JUMP_COUNT_SHIFT)
               + (prom << (2 * SQUARE_BITS + MOVE_TYPE_BITS))
               + JUMP_CAPTURE
               + (from << SQUARE_BITS)

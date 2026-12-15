@@ -444,7 +444,7 @@ inline bool has_insufficient_material(Color c, const Position& pos) {
         return false;
 
     // Non-draw stalemate with lone custom king
-    if (   pos.stalemate_value() != VALUE_DRAW && pos.king_type() != KING
+    if (   pos.stalemate_value() != VALUE_DRAW && (pos.king_type(c) != KING || pos.king_type(~c) != KING)
         && pos.pieces(c, KING) && (pos.board_bb(c, KING) & pos.board_bb(~c, KING)))
         return false;
 
@@ -1065,7 +1065,7 @@ inline FenValidation validate_fen(const std::string& fen, const Variant* v, bool
             return FEN_INVALID_NUMBER_OF_KINGS;
 
         // check for touching kings if there are exactly two royal kings on the board (excluding pocket)
-        if (   v->kingType == KING
+        if (   v->kingType[WHITE] == KING && v->kingType[BLACK] == KING
             && piece_count(fenParts[0], WHITE, KING, v) - piece_count(pocket, WHITE, KING, v) == 1
             && piece_count(fenParts[0], BLACK, KING, v) - piece_count(pocket, BLACK, KING, v) == 1)
         {

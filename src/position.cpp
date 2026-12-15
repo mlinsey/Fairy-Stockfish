@@ -587,7 +587,7 @@ void Position::set_check_info(StateInfo* si) const {
   for (PieceSet ps = piece_types(); ps;)
   {
       PieceType pt = pop_lsb(ps);
-      PieceType movePt = pt == KING ? king_type() : pt;
+      PieceType movePt = pt == KING ? king_type(sideToMove) : pt;
       si->checkSquares[pt] = ksq != SQ_NONE ? attacks_bb(~sideToMove, movePt, ksq, pieces()) : Bitboard(0);
       // Collect special piece types that require slower check and evasion detection
       if (AttackRiderTypes[movePt] & NON_SLIDING_RIDERS)
@@ -962,7 +962,7 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
       PieceType pt = pop_lsb(ps);
       if (board_bb(c, pt) & s)
       {
-          PieceType move_pt = pt == KING ? king_type() : pt;
+          PieceType move_pt = pt == KING ? king_type(c) : pt;
           // Consider asymmetrical moves (e.g., horse)
           if (AttackRiderTypes[move_pt] & ASYMMETRICAL_RIDERS)
           {
@@ -1001,7 +1001,7 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
   if (diagonal_lines() & s)
   {
       Bitboard diags = 0;
-      if (king_type() == WAZIR)
+      if (king_type(c) == WAZIR)
           diags |= attacks_bb(~c, FERS, s, occupied) & pieces(c, KING);
       diags |= attacks_bb(~c, FERS, s, occupied) & pieces(c, WAZIR);
       diags |= attacks_bb(~c, PAWN, s, occupied) & pieces(c, SOLDIER);
