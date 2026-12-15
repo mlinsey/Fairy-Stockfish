@@ -974,7 +974,7 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
                       b |= s2;
               }
           }
-          else if (pt == CHECKER)
+          else if (var->checkerJumpTypes & pt)
           {
               int f = int(file_of(s));
               int r = int(rank_of(s));
@@ -985,7 +985,7 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
                   {
                       Square from = make_square(File(f - dx), Rank(r - dy));
                       Square land = make_square(File(f + dx), Rank(r + dy));
-                      if ((pieces(c, CHECKER) & from) && !(occupied & land))
+                      if ((pieces(c, pt) & from) && !(occupied & land))
                           b |= from;
                   }
               }
@@ -1405,13 +1405,14 @@ bool Position::pseudo_legal(const Move m) const {
       return false;
 
   // Handle the special case of a checker quiet step
-  if (type_of(pc) == CHECKER)
+  if (var->checkerJumpTypes & type_of(pc))
   {
+      PieceType pt = type_of(pc);
       if (!empty(to))
           return false;
-      if (mandatory_pawn_promotion() && (promotion_pawn_types(us) & CHECKER) && (pawn_promotion_zone(us) & to))
+      if (mandatory_pawn_promotion() && (promotion_pawn_types(us) & pt) && (pawn_promotion_zone(us) & to))
           return false;
-      return bool(moves_from(us, CHECKER, from) & to);
+      return bool(moves_from(us, pt, from) & to);
   }
 
   // Handle the special case of a pawn move
@@ -1669,11 +1670,22 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
           st->jumpCapturedSquares[i] = mid;
           st->jumpCapturedPieces[i] = jumped;
+          st->jumpCapturedPromoted[i] = is_promoted(mid);
+          st->jumpUnpromotedCapturedPieces[i] = unpromoted_piece_on(mid);
 
           if (type_of(jumped) == PAWN)
               st->pawnKey ^= Zobrist::psq[jumped][mid];
           else
               st->nonPawnMaterial[them] -= PieceValue[MG][jumped];
+
+          if (Eval::useNNUE)
+          {
+              dp.piece[dp.dirty_num] = jumped;
+              dp.handPiece[dp.dirty_num] = NO_PIECE;
+              dp.from[dp.dirty_num] = mid;
+              dp.to[dp.dirty_num] = SQ_NONE;
+              dp.dirty_num++;
+          }
 
           remove_piece(mid);
 
@@ -2316,7 +2328,8 @@ void Position::undo_move(Move m) {
       if (type_of(m) == JUMP_CAPTURE)
       {
           for (int i = 0; i < st->jumpCapturedCount; ++i)
-              put_piece(st->jumpCapturedPieces[i], st->jumpCapturedSquares[i]);
+              put_piece(st->jumpCapturedPieces[i], st->jumpCapturedSquares[i],
+                        st->jumpCapturedPromoted[i], st->jumpUnpromotedCapturedPieces[i]);
       }
       else if (st->capturedPiece)
       {

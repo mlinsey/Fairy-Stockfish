@@ -523,7 +523,8 @@ string UCI::move(const Position& pos, Move m) {
 
   if (type_of(m) == JUMP_CAPTURE)
   {
-      Color us = pos.side_to_move();
+      assert(rank_of(to) != rank_of(from));
+      Color us = rank_of(to) > rank_of(from) ? WHITE : BLACK;
       Square cur = from;
       int count = jump_count(m);
       string move = UCI::square(pos, cur);

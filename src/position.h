@@ -73,6 +73,8 @@ struct StateInfo {
   int        jumpCapturedCount;
   Square     jumpCapturedSquares[3];
   Piece      jumpCapturedPieces[3];
+  bool       jumpCapturedPromoted[3];
+  Piece      jumpUnpromotedCapturedPieces[3];
   Piece      promotionPawn;
   Bitboard   nonSlidingRiders;
   Bitboard   flippedPieces;
@@ -172,6 +174,7 @@ public:
   bool drop_checks() const;
   bool must_capture() const;
   bool must_capture(Color c) const;
+  PieceSet checker_jump_types() const;
   bool has_capture() const;
   bool must_drop() const;
   bool piece_drops() const;
@@ -666,6 +669,11 @@ inline bool Position::must_capture() const {
 inline bool Position::must_capture(Color c) const {
   assert(var != nullptr);
   return var->mustCapture[c];
+}
+
+inline PieceSet Position::checker_jump_types() const {
+  assert(var != nullptr);
+  return var->checkerJumpTypes;
 }
 
 inline bool Position::has_capture() const {
@@ -1337,7 +1345,7 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
   if (var->fastAttacks || var->fastAttacks2)
       return attacks_bb(c, pt, s, byTypeBB[ALL_PIECES]) & board_bb();
 
-  if (pt == CHECKER)
+  if (var->checkerJumpTypes & pt)
   {
       Bitboard targets = 0;
       int f = int(file_of(s));
@@ -1547,8 +1555,6 @@ inline Value Position::captured_value(Move m, Phase ph) const {
       }
       return total;
   }
-  if (type_of(m) == EN_PASSANT)
-      return PieceValue[ph][piece_on(capture_square(to_sq(m)))];
   return PieceValue[ph][piece_on(to_sq(m))];
 }
 
@@ -1575,15 +1581,14 @@ inline PieceType Position::primary_captured_type(Move m) const {
       }
       return best;
   }
-  if (type_of(m) == EN_PASSANT)
-      return type_of(piece_on(capture_square(to_sq(m))));
   return type_of(piece_on(to_sq(m)));
 }
 
 inline bool Position::captures_extinction_piece(Move m) const {
   if (extinction_value() != -VALUE_MATE)
       return false;
-  PieceSet extTypes = extinction_piece_types(~sideToMove);
+  Color them = ~sideToMove;
+  PieceSet extTypes = extinction_piece_types(them);
   if (!extTypes)
       return false;
   if (type_of(m) == JUMP_CAPTURE)
@@ -1591,19 +1596,43 @@ inline bool Position::captures_extinction_piece(Move m) const {
       Color us = sideToMove;
       Square cur = from_sq(m);
       int count = jump_count(m);
+      PieceType jumpedTypes[3] = { NO_PIECE_TYPE, NO_PIECE_TYPE, NO_PIECE_TYPE };
       for (int i = 0; i < count; ++i)
       {
           Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
           Square mid = cur + dir;
           Piece pc = piece_on(mid);
-          if (pc != NO_PIECE && (extTypes & type_of(pc)))
-              return true;
+          jumpedTypes[i] = type_of(pc);
           cur = mid + dir;
+      }
+      for (PieceSet ps = extTypes; ps;)
+      {
+          PieceType pt = pop_lsb(ps);
+          if (pt == ALL_PIECES)
+          {
+              if (count_with_hand(them, ALL_PIECES) - count <= extinction_piece_count())
+                  return true;
+          }
+          else
+          {
+              int removed = 0;
+              for (int i = 0; i < count; ++i)
+                  removed += (jumpedTypes[i] == pt);
+              if (removed > 0 && count_with_hand(them, pt) - removed <= extinction_piece_count())
+                  return true;
+          }
       }
       return false;
   }
-  Piece pc = piece_on(type_of(m) == EN_PASSANT ? capture_square(to_sq(m)) : to_sq(m));
-  return pc != NO_PIECE && (extTypes & type_of(pc));
+  Piece pc = piece_on(to_sq(m));
+  if (pc == NO_PIECE)
+      return false;
+  PieceType pt = type_of(pc);
+  if ((extTypes & pt) && count_with_hand(them, pt) - 1 <= extinction_piece_count())
+      return true;
+  if ((extTypes & ALL_PIECES) && count_with_hand(them, ALL_PIECES) - 1 <= extinction_piece_count())
+      return true;
+  return false;
 }
 
 inline Square Position::capture_square(Square to) const {

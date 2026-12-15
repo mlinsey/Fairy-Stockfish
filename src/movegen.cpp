@@ -287,18 +287,18 @@ namespace {
 
 
   template<Color Us, GenType Type>
-  ExtMove* generate_checker_moves(const Position& pos, ExtMove* moveList, Bitboard target) {
+  ExtMove* generate_checker_moves(const Position& pos, ExtMove* moveList, PieceType pt, Bitboard target) {
 
-    if (!pos.pieces(Us, CHECKER) || Type == QUIET_CHECKS)
+    if (!pos.pieces(Us, pt) || Type == QUIET_CHECKS)
         return moveList;
 
     constexpr Color Them = ~Us;
     constexpr int dy = Us == WHITE ? 1 : -1;
     const Bitboard pawnPromZone = pos.pawn_promotion_zone(Us);
-    const bool canPromote = bool(pos.promotion_pawn_types(Us) & CHECKER);
-    const Bitboard boardMask = pos.board_bb(Us, CHECKER);
+    const bool canPromote = bool(pos.promotion_pawn_types(Us) & pt);
+    const Bitboard boardMask = pos.board_bb(Us, pt);
 
-    Bitboard bb = pos.pieces(Us, CHECKER);
+    Bitboard bb = pos.pieces(Us, pt);
     while (bb)
     {
         Square from = pop_lsb(bb);
@@ -515,8 +515,9 @@ namespace {
         target &= pos.board_bb();
 
         moveList = generate_pawn_moves<Us, Type>(pos, moveList, target);
-        moveList = generate_checker_moves<Us, Type>(pos, moveList, target);
-        for (PieceSet ps = pos.piece_types() & ~(piece_set(PAWN) | KING | CHECKER); ps;)
+        for (PieceSet ps = pos.checker_jump_types(); ps;)
+            moveList = generate_checker_moves<Us, Type>(pos, moveList, pop_lsb(ps), target);
+        for (PieceSet ps = pos.piece_types() & ~(piece_set(PAWN) | KING | pos.checker_jump_types()); ps;)
             moveList = generate_moves<Us, Type>(pos, moveList, pop_lsb(ps), target);
         // generate drops
         if (pos.piece_drops() && Type != CAPTURES && (pos.can_drop(Us, ALL_PIECES) || pos.two_boards()))

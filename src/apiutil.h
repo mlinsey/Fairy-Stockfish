@@ -309,31 +309,47 @@ inline const std::string move_to_san(Position& pos, Move m, Notation n) {
         Disambiguation d = disambiguation_level(pos, m, n);
         san += disambiguation(pos, from, n, d);
 
-        // Separator/Operator
-        if (type_of(m) == DROP)
-            san += n == NOTATION_SHOGI_HOSKING ? '\'' : is_shogi(n) ? '*' : '@';
-        else if (n == NOTATION_XIANGQI_WXF)
+        if (type_of(m) == JUMP_CAPTURE)
         {
-            if (rank_of(from) == rank_of(to))
-                san += '=';
-            else if (relative_rank(us, to, pos.max_rank()) > relative_rank(us, from, pos.max_rank()))
-                san += '+';
-            else
-                san += '-';
+            assert(rank_of(to) != rank_of(from));
+            Color mover = rank_of(to) > rank_of(from) ? WHITE : BLACK;
+            Square cur = from;
+            int count = jump_count(m);
+            for (int i = 0; i < count; ++i)
+            {
+                Direction dir = checker_jump_dir(mover, jump_dir_right(m, i));
+                cur = cur + dir + dir;
+                san += 'x' + square(pos, cur, n);
+            }
         }
-        else if (pos.capture(m))
-            san += 'x';
-        else if (n == NOTATION_LAN || n == NOTATION_THAI_LAN || (is_shogi(n) && (n != NOTATION_SHOGI_HOSKING || d == SQUARE_DISAMBIGUATION)) || n == NOTATION_JANGGI || (n == NOTATION_THAI_SAN && type_of(pos.moved_piece(m)) != PAWN))
-            san += '-';
-
-        // Destination square
-        if (n == NOTATION_XIANGQI_WXF && type_of(m) != DROP)
-            san += file_of(to) == file_of(from) ? std::to_string(std::abs(rank_of(to) - rank_of(from))) : file(pos, to, n);
         else
-            san += square(pos, to, n);
+        {
+            // Separator/Operator
+            if (type_of(m) == DROP)
+                san += n == NOTATION_SHOGI_HOSKING ? '\'' : is_shogi(n) ? '*' : '@';
+            else if (n == NOTATION_XIANGQI_WXF)
+            {
+                if (rank_of(from) == rank_of(to))
+                    san += '=';
+                else if (relative_rank(us, to, pos.max_rank()) > relative_rank(us, from, pos.max_rank()))
+                    san += '+';
+                else
+                    san += '-';
+            }
+            else if (pos.capture(m))
+                san += 'x';
+            else if (n == NOTATION_LAN || n == NOTATION_THAI_LAN || (is_shogi(n) && (n != NOTATION_SHOGI_HOSKING || d == SQUARE_DISAMBIGUATION)) || n == NOTATION_JANGGI || (n == NOTATION_THAI_SAN && type_of(pos.moved_piece(m)) != PAWN))
+                san += '-';
+
+            // Destination square
+            if (n == NOTATION_XIANGQI_WXF && type_of(m) != DROP)
+                san += file_of(to) == file_of(from) ? std::to_string(std::abs(rank_of(to) - rank_of(from))) : file(pos, to, n);
+            else
+                san += square(pos, to, n);
+        }
 
         // Suffix
-        if (type_of(m) == PROMOTION)
+        if (type_of(m) == PROMOTION || (type_of(m) == JUMP_CAPTURE && promotion_type(m) != NO_PIECE_TYPE))
             san += std::string("=") + (char)toupper(pos.piece_to_char()[make_piece(us, promotion_type(m))]);
         else if (type_of(m) == PIECE_PROMOTION)
             san += is_shogi(n) ? std::string("+") : std::string("=") + (char)toupper(pos.piece_to_char()[make_piece(us, pos.promoted_piece_type(type_of(pos.moved_piece(m))))]);

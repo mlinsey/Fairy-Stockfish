@@ -1582,6 +1582,32 @@ moves_loop: // When in check, search starts from here
 
     const bool forcedCapture = !ss->inCheck && pos.must_capture() && pos.has_capture();
 
+    // Detect terminal immobility before stand pat when stalemate is decisive
+    // (is_game_end() excludes stalemates, so e.g. capturing the last piece
+    // when no reserve drop is available must score as mate instead of stand pat).
+    if (!ss->inCheck && !forcedCapture && pos.stalemate_value() != VALUE_DRAW)
+    {
+        Color us = pos.side_to_move();
+        bool checkNoMoves = !pos.pieces(us);
+        if (!checkNoMoves && pos.checker_jump_types())
+        {
+            Bitboard checkerBB = 0;
+            for (PieceSet ps = pos.checker_jump_types(); ps;)
+                checkerBB |= pos.pieces(us, pop_lsb(ps));
+            if (checkerBB && pos.pieces(us) == checkerBB)
+            {
+                Bitboard quiet = (us == WHITE
+                                  ? (shift<NORTH_EAST>(checkerBB) | shift<NORTH_WEST>(checkerBB))
+                                  : (shift<SOUTH_EAST>(checkerBB) | shift<SOUTH_WEST>(checkerBB)))
+                                 & ~pos.pieces() & pos.board_bb();
+                if (!quiet)
+                    checkNoMoves = true;
+            }
+        }
+        if (checkNoMoves && !MoveList<LEGAL>(pos).size())
+            return pos.stalemate_value(ss->ply);
+    }
+
     // Evaluate the position statically
     if (ss->inCheck || forcedCapture)
     {

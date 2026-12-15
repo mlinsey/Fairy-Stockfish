@@ -90,6 +90,7 @@ struct Variant {
   bool checking = true;
   bool dropChecks = true;
   bool mustCapture[COLOR_NB] = {false, false};
+  PieceSet checkerJumpTypes = NO_PIECE_SET;
   bool mustDrop = false;
   PieceType mustDropType = ALL_PIECES;
   bool pieceDrops = false;

@@ -242,6 +242,29 @@ assert.match(
     ["c5e3c1b", "c5e3c1n", "c5e3c1q", "c5e3c1r"],
     "forced multi-jump must require continuation and promote on rank 1",
   );
+  // SAN must preserve intermediate landings and promotion suffixes distinctly
+  const sanQ = chain.sanMove("c5e3c1q");
+  const sanN = chain.sanMove("c5e3c1n");
+  assert.notEqual(sanQ, sanN, "multi-jump SAN must distinguish promotion choices");
+  assert.equal(chain.pushSan(sanN), true);
+  assert.equal(chain.moveStack(), "c5e3c1n", "moveStack must preserve jump direction after turn flips");
+  assert.equal(
+    chain.fen(),
+    "8/8/8/8/8/8/8/2n1K3[m] w - - 0 2",
+    "pushSan must apply the chosen jump promotion",
+  );
+  chain.pop();
+  assert.equal(
+    chain.fen(),
+    "8/8/8/2m5/3P4/8/3P4/4K3[m] b - - 0 1",
+    "pop after multi-jump promotion must restore the position",
+  );
+  const jumpCandidates = chain.candidateMoves(2, 0, 4).split("\n");
+  assert.ok(jumpCandidates.length >= 1);
+  for (const row of jumpCandidates) {
+    const [u] = row.split(" ");
+    assert.equal(chain.legalMoves().split(" ").includes(u), true);
+  }
   assert.equal(chain.push("c5e3c1q"), true);
   assert.equal(
     chain.fen(),
@@ -250,7 +273,8 @@ assert.match(
   );
   chain.delete();
 
-  // Jumping the chess king stops immediately without promoting on rank 1
+  // Jumping the chess king stops immediately without promoting on rank 1,
+  // and moveStack() remains accurate after turn flips.
   const kingJump = new ffish.Board(
     "crossboard-checkers",
     "8/8/8/8/8/2m5/1K6/8[] b - - 0 1",
@@ -261,8 +285,96 @@ assert.match(
     "jumping the chess king on rank 1 must end immediately without promoting",
   );
   assert.equal(kingJump.push("c3a1"), true);
+  assert.equal(kingJump.moveStack(), "c3a1", "moveStack must not invert jump direction on opponent turn");
   assert.equal(kingJump.legalMoves(), "", "capturing the chess king ends the game");
   kingJump.delete();
+
+  // Jumping the chess king mid-chain stops even when another hop is available
+  const kingMid = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/2m5/3K4/8/3P4/8[] b - - 0 1",
+  );
+  assert.deepEqual(
+    kingMid.legalMoves().split(" "),
+    ["c5e3"],
+    "jumping the chess king must end the chain immediately without continuing",
+  );
+  kingMid.delete();
+
+  // Branching 3-hop routes with distinct diamond paths
+  const threeHop = new ffish.Board(
+    "crossboard-checkers",
+    "8/3m4/2P1P3/8/2P1P3/8/2P1P3/4K3[] b - - 0 1",
+  );
+  const threeMoves = threeHop.legalMoves().split(" ");
+  assert.ok(threeMoves.includes("d7b5d3b1q"));
+  assert.ok(threeMoves.includes("d7f5d3b1q"));
+  assert.ok(threeMoves.includes("d7b5d3f1q"));
+  assert.ok(threeMoves.includes("d7f5d3f1q"));
+  assert.notEqual(
+    threeHop.sanMove("d7b5d3b1q"),
+    threeHop.sanMove("d7f5d3b1q"),
+    "SAN must distinguish diamond jump routes",
+  );
+  threeHop.delete();
+
+  // Jump undo preserves promoted-piece metadata (Q~)
+  const promoUndo = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/2m5/3Q~4/8/8/4K3[] b - - 0 1",
+  );
+  const origPromoFen = promoUndo.fen(true);
+  assert.equal(promoUndo.push("c5e3"), true);
+  promoUndo.pop();
+  assert.equal(
+    promoUndo.fen(true),
+    origPromoFen,
+    "pop after jumping a promoted piece must restore promoted metadata",
+  );
+  promoUndo.delete();
+
+  // Mandatory promoted-piece capture for Checkers vs optional capture for Chess
+  const promotedCap = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/3q4/3P4/8/4K3[] b - - 0 1",
+  );
+  assert.deepEqual(
+    promotedCap.legalMoves().split(" "),
+    ["d4d3"],
+    "promoted checkers pieces must also obey mandatory capture",
+  );
+  promotedCap.delete();
+
+  const chessOpt = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/2m5/3P4/8/8/4K3[] w - - 0 1",
+  );
+  const chessMoves = new Set(chessOpt.legalMoves().split(" "));
+  assert.equal(chessMoves.has("d4c5"), true);
+  assert.equal(chessMoves.has("d4d5"), true, "chess captures must remain optional");
+  chessOpt.delete();
+
+  // Quiescence must recognize no-move loss when last checker is captured without reserves,
+  // but NOT when a playable reserve remains.
+  const wipe = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/8/2m5/1K6/8[] w - - 0 1",
+  );
+  const wipeTop = wipe.candidateMoves(1, 0, 1).split("\n")[0];
+  assert.equal(wipeTop, "b2c3 mate 1", "capturing the last checker with no reserves must score as mate in 1 at depth 1");
+  wipe.delete();
+
+  const wipeWithReserve = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/8/2m5/1K6/8[m] w - - 0 1",
+  );
+  const reserveTop = wipeWithReserve.candidateMoves(1, 0, 1).split("\n")[0];
+  assert.equal(
+    reserveTop.includes(" mate "),
+    false,
+    "capturing the last board checker when a playable reserve remains is not mate",
+  );
+  wipeWithReserve.delete();
 
   // Reserve drop allowed when no capture is available, restricted to ranks 5-8 dark squares
   const reserve = new ffish.Board(
@@ -275,6 +387,20 @@ assert.match(
   assert.equal(reserveMoves.has("M@b5"), false);
   assert.equal(reserveMoves.has("M@a3"), false);
   reserve.delete();
+
+  // Regression: customPiece25 capacity must remain intact
+  ffish.loadVariantConfig(`
+[custom25-test:chess]
+customPiece25 = w:W
+startFen = 4k3/8/8/8/4W3/8/8/4K3 w - - 0 1
+`);
+  const custom25 = new ffish.Board("custom25-test");
+  assert.equal(
+    custom25.legalMoves().split(" ").includes("e4e5"),
+    true,
+    "customPiece25 must remain usable",
+  );
+  custom25.delete();
 }
 
 console.log("crossboard WASM engine tests passed");
