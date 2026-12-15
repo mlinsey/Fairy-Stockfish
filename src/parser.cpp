@@ -459,7 +459,10 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("oppositeCastling", v->oppositeCastling);
     parse_attribute("checking", v->checking);
     parse_attribute("dropChecks", v->dropChecks);
-    parse_attribute("mustCapture", v->mustCapture);
+    parse_attribute("mustCapture", v->mustCapture[WHITE]);
+    parse_attribute("mustCapture", v->mustCapture[BLACK]);
+    parse_attribute("mustCaptureWhite", v->mustCapture[WHITE]);
+    parse_attribute("mustCaptureBlack", v->mustCapture[BLACK]);
     parse_attribute("mustDrop", v->mustDrop);
     parse_attribute("mustDropType", v->mustDropType, v->pieceToChar);
     parse_attribute("pieceDrops", v->pieceDrops);
@@ -544,6 +547,10 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("dupleCheck", v->dupleCheck);
     // extinction piece types
     parse_attribute("extinctionPieceTypes", v->extinctionPieceTypes, v->pieceToChar);
+    if (parse_attribute("extinctionPieceTypesWhite", v->extinctionPieceTypesByColor[WHITE], v->pieceToChar))
+        v->extinctionPieceTypesByColorSet[WHITE] = true;
+    if (parse_attribute("extinctionPieceTypesBlack", v->extinctionPieceTypesByColor[BLACK], v->pieceToChar))
+        v->extinctionPieceTypesByColorSet[BLACK] = true;
     parse_attribute("extinctionPieceCount", v->extinctionPieceCount);
     parse_attribute("extinctionOpponentPieceCount", v->extinctionOpponentPieceCount);
     parse_attribute("flagPiece", v->flagPiece[WHITE], v->pieceToChar);

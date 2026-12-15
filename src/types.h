@@ -270,6 +270,7 @@ enum MoveType : int {
   PIECE_PROMOTION    = 5 << (2 * SQUARE_BITS),
   PIECE_DEMOTION     = 6 << (2 * SQUARE_BITS),
   SPECIAL            = 7 << (2 * SQUARE_BITS),
+  JUMP_CAPTURE       = 8 << (2 * SQUARE_BITS),
 };
 
 constexpr int MOVE_TYPE_BITS = 4;
@@ -398,6 +399,7 @@ enum Value : int {
   WazirValueMg             = 400,   WazirValueEg             = 350,
   CommonerValueMg          = 700,   CommonerValueEg          = 900,
   CentaurValueMg           = 1800,  CentaurValueEg           = 1900,
+  CheckerValueMg           = 150,   CheckerValueEg           = 240,
 
   MidgameLimit  = 15258, EndgameLimit  = 3915
 };
@@ -411,7 +413,7 @@ enum PieceType {
   SHOGI_PAWN, LANCE, SHOGI_KNIGHT, GOLD, DRAGON_HORSE,
   CLOBBER_PIECE, BREAKTHROUGH_PIECE, IMMOBILE_PIECE, CANNON, JANGGI_CANNON,
   SOLDIER, HORSE, ELEPHANT, JANGGI_ELEPHANT, BANNER,
-  WAZIR, COMMONER, CENTAUR,
+  WAZIR, COMMONER, CENTAUR, CHECKER,
 
   CUSTOM_PIECE_1, CUSTOM_PIECE_2, CUSTOM_PIECE_3, CUSTOM_PIECE_4,
   CUSTOM_PIECE_5, CUSTOM_PIECE_6, CUSTOM_PIECE_7, CUSTOM_PIECE_8,
@@ -804,7 +806,9 @@ inline int from_to(Move m) {
 }
 
 inline PieceType promotion_type(Move m) {
-  return type_of(m) == PROMOTION ? PieceType((m >> (2 * SQUARE_BITS + MOVE_TYPE_BITS)) & (PIECE_TYPE_NB - 1)) : NO_PIECE_TYPE;
+  return (type_of(m) == PROMOTION || type_of(m) == JUMP_CAPTURE)
+       ? PieceType((m >> (2 * SQUARE_BITS + MOVE_TYPE_BITS)) & (PIECE_TYPE_NB - 1))
+       : NO_PIECE_TYPE;
 }
 
 inline PieceType gating_type(Move m) {
@@ -812,7 +816,37 @@ inline PieceType gating_type(Move m) {
 }
 
 inline Square gating_square(Move m) {
-  return Square((m >> (2 * SQUARE_BITS + MOVE_TYPE_BITS + PIECE_TYPE_BITS)) & SQUARE_BIT_MASK);
+  return type_of(m) == JUMP_CAPTURE
+       ? SQ_A1
+       : Square((m >> (2 * SQUARE_BITS + MOVE_TYPE_BITS + PIECE_TYPE_BITS)) & SQUARE_BIT_MASK);
+}
+
+constexpr int JUMP_COUNT_SHIFT = 2 * SQUARE_BITS + MOVE_TYPE_BITS + PIECE_TYPE_BITS;
+constexpr int JUMP_DIRS_SHIFT  = JUMP_COUNT_SHIFT + 2;
+static_assert(JUMP_DIRS_SHIFT + 3 <= 31, "Jump move encoding exceeds 31 bits");
+
+inline int jump_count(Move m) {
+  assert(type_of(m) == JUMP_CAPTURE);
+  return (m >> JUMP_COUNT_SHIFT) & 3;
+}
+
+inline bool jump_dir_right(Move m, int step) {
+  assert(type_of(m) == JUMP_CAPTURE && step >= 0 && step < 3);
+  return bool((m >> (JUMP_DIRS_SHIFT + step)) & 1);
+}
+
+constexpr Direction checker_jump_dir(Color us, bool right) {
+  return us == WHITE ? (right ? NORTH_EAST : NORTH_WEST)
+                     : (right ? SOUTH_EAST : SOUTH_WEST);
+}
+
+constexpr Move make_jump(Square from, Square to, int count, int dirs, PieceType prom = NO_PIECE_TYPE) {
+  return Move(  (dirs << JUMP_DIRS_SHIFT)
+              + (count << JUMP_COUNT_SHIFT)
+              + (prom << (2 * SQUARE_BITS + MOVE_TYPE_BITS))
+              + JUMP_CAPTURE
+              + (from << SQUARE_BITS)
+              + to);
 }
 
 inline bool is_gating(Move m) {

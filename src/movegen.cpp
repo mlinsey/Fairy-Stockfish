@@ -287,6 +287,117 @@ namespace {
 
 
   template<Color Us, GenType Type>
+  ExtMove* generate_checker_moves(const Position& pos, ExtMove* moveList, Bitboard target) {
+
+    if (!pos.pieces(Us, CHECKER) || Type == QUIET_CHECKS)
+        return moveList;
+
+    constexpr Color Them = ~Us;
+    constexpr int dy = Us == WHITE ? 1 : -1;
+    const Bitboard pawnPromZone = pos.pawn_promotion_zone(Us);
+    const bool canPromote = bool(pos.promotion_pawn_types(Us) & CHECKER);
+    const Bitboard boardMask = pos.board_bb(Us, CHECKER);
+
+    Bitboard bb = pos.pieces(Us, CHECKER);
+    while (bb)
+    {
+        Square from = pop_lsb(bb);
+        int f0 = int(file_of(from));
+        int r0 = int(rank_of(from));
+
+        // Quiet diagonal steps (and quiet promotions on the far rank)
+        int y1 = r0 + dy;
+        if (y1 >= int(RANK_1) && y1 <= int(pos.max_rank()))
+        {
+            for (int dx : {-1, 1})
+            {
+                int x1 = f0 + dx;
+                if (x1 < int(FILE_A) || x1 > int(pos.max_file()))
+                    continue;
+                Square to = make_square(File(x1), Rank(y1));
+                if (!pos.empty(to) || !(boardMask & to))
+                    continue;
+                if (canPromote && (pawnPromZone & to))
+                {
+                    if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
+                        for (PieceSet ps = pos.promotion_piece_types(Us); ps;)
+                        {
+                            PieceType ptP = pop_msb(ps);
+                            if (!pos.promotion_limit(ptP) || pos.promotion_limit(ptP) > pos.count(Us, ptP))
+                                moveList = make_move_and_gating<PROMOTION>(pos, moveList, Us, from, to, ptP);
+                        }
+                    if (!pos.mandatory_pawn_promotion() && Type != CAPTURES && (Type != EVASIONS || (target & to)))
+                        moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
+                }
+                else if (Type != CAPTURES && (Type != EVASIONS || (target & to)))
+                    moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
+            }
+        }
+
+        // Jump captures (1 to 3 chained forward diagonal hops)
+        if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
+        {
+            auto emit_jump = [&](Square to, int count, int dirs, bool stopsEarly) {
+                if (!stopsEarly && canPromote && (pawnPromZone & to))
+                {
+                    for (PieceSet ps = pos.promotion_piece_types(Us); ps;)
+                    {
+                        PieceType ptP = pop_msb(ps);
+                        if (!pos.promotion_limit(ptP) || pos.promotion_limit(ptP) > pos.count(Us, ptP))
+                            *moveList++ = make_jump(from, to, count, dirs, ptP);
+                    }
+                    if (!pos.mandatory_pawn_promotion())
+                        *moveList++ = make_jump(from, to, count, dirs);
+                }
+                else
+                    *moveList++ = make_jump(from, to, count, dirs);
+            };
+
+            auto visit = [&](auto&& self, Square cur, int count, int dirs) -> void {
+                bool jumped = false;
+                int f = int(file_of(cur));
+                int r = int(rank_of(cur));
+                int ny1 = r + dy;
+                int ny2 = r + 2 * dy;
+                if (count < 3 && ny2 >= int(RANK_1) && ny2 <= int(pos.max_rank()))
+                {
+                    for (int right = 0; right <= 1; ++right)
+                    {
+                        int dx = right ? 1 : -1;
+                        int nx1 = f + dx;
+                        int nx2 = f + 2 * dx;
+                        if (nx2 < int(FILE_A) || nx2 > int(pos.max_file()))
+                            continue;
+                        Square mid = make_square(File(nx1), Rank(ny1));
+                        Square land = make_square(File(nx2), Rank(ny2));
+                        Piece adj = pos.piece_on(mid);
+                        if (adj == NO_PIECE || color_of(adj) != Them || !pos.empty(land) || !(boardMask & land))
+                            continue;
+                        jumped = true;
+                        int nextDirs = dirs | (right << count);
+                        int nextCount = count + 1;
+                        bool isExtinction =    pos.extinction_value() == -VALUE_MATE
+                                            && (pos.extinction_piece_types(Them) & type_of(adj))
+                                            && pos.count_with_hand(Them, type_of(adj)) <= pos.extinction_piece_count() + 1;
+                        if (isExtinction)
+                            emit_jump(land, nextCount, nextDirs, true);
+                        else
+                            self(self, land, nextCount, nextDirs);
+                    }
+                }
+                if (!jumped && count > 0)
+                    emit_jump(cur, count, dirs, false);
+            };
+
+            visit(visit, from, 0, 0);
+        }
+    }
+
+    return moveList;
+  }
+
+
+  template<Color Us, GenType Type>
   ExtMove* generate_moves(const Position& pos, ExtMove* moveList, PieceType Pt, Bitboard target) {
 
     assert(Pt != KING && Pt != PAWN);
@@ -404,7 +515,8 @@ namespace {
         target &= pos.board_bb();
 
         moveList = generate_pawn_moves<Us, Type>(pos, moveList, target);
-        for (PieceSet ps = pos.piece_types() & ~(piece_set(PAWN) | KING); ps;)
+        moveList = generate_checker_moves<Us, Type>(pos, moveList, target);
+        for (PieceSet ps = pos.piece_types() & ~(piece_set(PAWN) | KING | CHECKER); ps;)
             moveList = generate_moves<Us, Type>(pos, moveList, pop_lsb(ps), target);
         // generate drops
         if (pos.piece_drops() && Type != CAPTURES && (pos.can_drop(Us, ALL_PIECES) || pos.two_boards()))

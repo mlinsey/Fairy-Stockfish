@@ -393,7 +393,7 @@ namespace {
         v->extinctionValue = VALUE_MATE;
         v->extinctionPieceTypes = piece_set(ALL_PIECES);
         v->extinctionPieceCount = 1;
-        v->mustCapture = true;
+        v->mustCapture[WHITE] = v->mustCapture[BLACK] = true;
         return v;
     }
     // Giveaway chess
@@ -410,7 +410,7 @@ namespace {
         v->stalemateValue = VALUE_MATE;
         v->extinctionValue = VALUE_MATE;
         v->extinctionPieceTypes = piece_set(ALL_PIECES);
-        v->mustCapture = true;
+        v->mustCapture[WHITE] = v->mustCapture[BLACK] = true;
         v->nnueAlias = "antichess";
         v->endgameEval = EG_EVAL_ANTI;
         return v;
@@ -2092,7 +2092,7 @@ Variant* Variant::conclude() {
                     && stalemateValue == VALUE_DRAW
                     && !materialCounting
                     && !(flagRegion[WHITE] || flagRegion[BLACK])
-                    && !mustCapture
+                    && !mustCapture[WHITE] && !mustCapture[BLACK]
                     && !checkCounting
                     && !makpongRule
                     && !connectN

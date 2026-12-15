@@ -218,4 +218,63 @@ assert.match(
   board.delete();
 }
 
+{
+  // Chess x Checkers: mandatory multi-jump, king capture stops mid-chain,
+  // promotion ends turn, reserves blocked when any capture exists.
+  const start = new ffish.Board("crossboard-checkers");
+  assert.deepEqual(
+    start.legalMoves().split(" ").sort(),
+    ["b6a5", "b6c5", "d6c5", "d6e5", "f6e5", "f6g5", "h6g5"],
+    "checkers must open with the 7 diagonal forward steps",
+  );
+  const move = start.bestMove(2, 0, 20);
+  assert.ok(move, "checkers search must produce a move");
+  assert.equal(start.legalMoves().split(" ").includes(move), true);
+  start.delete();
+
+  // Multi-jump chain with rank-1 promotion + reserve blocked by forced capture
+  const chain = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/2m5/3P4/8/3P4/4K3[m] b - - 0 1",
+  );
+  assert.deepEqual(
+    chain.legalMoves().split(" ").sort(),
+    ["c5e3c1b", "c5e3c1n", "c5e3c1q", "c5e3c1r"],
+    "forced multi-jump must require continuation and promote on rank 1",
+  );
+  assert.equal(chain.push("c5e3c1q"), true);
+  assert.equal(
+    chain.fen(),
+    "8/8/8/8/8/8/8/2q1K3[m] w - - 0 2",
+    "multi-jump must remove every jumped piece and promote at destination",
+  );
+  chain.delete();
+
+  // Jumping the chess king stops immediately without promoting on rank 1
+  const kingJump = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/8/2m5/1K6/8[] b - - 0 1",
+  );
+  assert.deepEqual(
+    kingJump.legalMoves().split(" "),
+    ["c3a1"],
+    "jumping the chess king on rank 1 must end immediately without promoting",
+  );
+  assert.equal(kingJump.push("c3a1"), true);
+  assert.equal(kingJump.legalMoves(), "", "capturing the chess king ends the game");
+  kingJump.delete();
+
+  // Reserve drop allowed when no capture is available, restricted to ranks 5-8 dark squares
+  const reserve = new ffish.Board(
+    "crossboard-checkers",
+    "8/8/8/8/8/8/8/4K3[m] b - - 0 1",
+  );
+  const reserveMoves = new Set(reserve.legalMoves().split(" "));
+  assert.equal(reserveMoves.size, 16, "16 dark squares on ranks 5-8 accept reserve drops");
+  assert.equal(reserveMoves.has("M@a5"), true);
+  assert.equal(reserveMoves.has("M@b5"), false);
+  assert.equal(reserveMoves.has("M@a3"), false);
+  reserve.delete();
+}
+
 console.log("crossboard WASM engine tests passed");

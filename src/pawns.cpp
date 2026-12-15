@@ -184,9 +184,9 @@ namespace {
             if (     opposed
                 &&  (ourPawns & forward_file_bb(Them, s))
                 && !(theirPawns & adjacent_files_bb(s)))
-                score -= Doubled * (1 + 2 * pos.must_capture());
+                score -= Doubled * (1 + 2 * pos.must_capture(Us));
             else
-                score -=  Isolated * (1 + 2 * pos.must_capture())
+                score -=  Isolated * (1 + 2 * pos.must_capture(Us))
                         + WeakUnopposed * !opposed;
         }
 

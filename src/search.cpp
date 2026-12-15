@@ -1160,7 +1160,7 @@ moves_loop: // When in check, search starts from here
               // Capture history based pruning when the move doesn't give check
               if (   !givesCheck
                   && lmrDepth < 1
-                  && captureHistory[movedPiece][to_sq(move)][type_of(pos.piece_on(to_sq(move)))] < 0)
+                  && captureHistory[movedPiece][to_sq(move)][pos.primary_captured_type(move)] < 0)
                   continue;
 
               // SEE based pruning
@@ -1580,8 +1580,10 @@ moves_loop: // When in check, search starts from here
                             : (tte->bound() & BOUND_UPPER)))
         return ttValue;
 
+    const bool forcedCapture = !ss->inCheck && pos.must_capture() && pos.has_capture();
+
     // Evaluate the position statically
-    if (ss->inCheck)
+    if (ss->inCheck || forcedCapture)
     {
         ss->staticEval = VALUE_NONE;
         bestValue = futilityBase = -VALUE_INFINITE;
@@ -1650,17 +1652,16 @@ moves_loop: // When in check, search starts from here
       // Futility pruning and moveCount pruning
       if (    bestValue > VALUE_TB_LOSS_IN_MAX_PLY
           && !givesCheck
-          && !(   pos.extinction_value() == -VALUE_MATE
-               && pos.piece_on(to_sq(move))
-               && (pos.extinction_piece_types() & type_of(pos.piece_on(to_sq(move)))))
+          && !forcedCapture
+          && !pos.captures_extinction_piece(move)
           &&  futilityBase > -VALUE_KNOWN_WIN
-          &&  type_of(move) != PROMOTION)
+          &&  promotion_type(move) == NO_PIECE_TYPE)
       {
 
           if (moveCount > 2)
               continue;
 
-          futilityValue = futilityBase + PieceValue[EG][pos.piece_on(to_sq(move))];
+          futilityValue = futilityBase + pos.captured_value(move, EG);
 
           if (futilityValue <= alpha)
           {
@@ -1677,6 +1678,7 @@ moves_loop: // When in check, search starts from here
 
       // Do not search moves with negative SEE values
       if (    bestValue > VALUE_TB_LOSS_IN_MAX_PLY
+          && !forcedCapture
           && !pos.see_ge(move))
           continue;
 
@@ -1815,7 +1817,7 @@ moves_loop: // When in check, search starts from here
     Thread* thisThread = pos.this_thread();
     CapturePieceToHistory& captureHistory = thisThread->captureHistory;
     Piece moved_piece = pos.moved_piece(bestMove);
-    PieceType captured = type_of(pos.piece_on(to_sq(bestMove)));
+    PieceType captured = pos.primary_captured_type(bestMove);
 
     bonus1 = stat_bonus(depth + 1);
     bonus2 = bestValue > beta + PawnValueMg ? bonus1                                 // larger bonus
@@ -1854,7 +1856,7 @@ moves_loop: // When in check, search starts from here
     for (int i = 0; i < captureCount; ++i)
     {
         moved_piece = pos.moved_piece(capturesSearched[i]);
-        captured = type_of(pos.piece_on(to_sq(capturesSearched[i])));
+        captured = pos.primary_captured_type(capturesSearched[i]);
         if (!(pos.walling() && from_to(capturesSearched[i]) == from_to(bestMove)))
             captureHistory[moved_piece][to_sq(capturesSearched[i])][captured] << -bonus1;
         if (pos.walling())

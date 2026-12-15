@@ -398,7 +398,7 @@ namespace {
 
     // Squares occupied by those pawns, by our king or queen, by blockers to attacks on our king
     // or controlled by enemy pawns are excluded from the mobility area.
-    if (pos.must_capture())
+    if (pos.must_capture(Us))
         mobilityArea[Us] = AllSquares;
     else
         mobilityArea[Us] = ~(b | pos.pieces(Us, KING, QUEEN) | pos.blockers_for_king(Us) | pe->pawn_attacks(Them)
@@ -846,8 +846,8 @@ namespace {
     Bitboard b, weak, defended, nonPawnEnemies, stronglyProtected, safe;
     Score score = SCORE_ZERO;
 
-    // Bonuses for variants with mandatory captures
-    if (pos.must_capture())
+    // Bonuses for variants with mandatory captures (antichess-style losing variants)
+    if (pos.must_capture(Us) && pos.extinction_value() == VALUE_MATE)
     {
         // Penalties for possible captures
         Bitboard captures = attackedBy[Us][ALL_PIECES] & pos.pieces(Them);
@@ -870,7 +870,7 @@ namespace {
     if (pos.extinction_value() == -VALUE_MATE)
     {
         Bitboard bExt = attackedBy[Us][ALL_PIECES] & pos.pieces(Them);
-        for (PieceSet ps = pos.extinction_piece_types(); ps;)
+        for (PieceSet ps = pos.extinction_piece_types(Them); ps;)
         {
             PieceType pt = pop_lsb(ps);
             if (pt == ALL_PIECES)
@@ -1238,14 +1238,16 @@ namespace {
     // Extinction
     if (pos.extinction_value() != VALUE_NONE)
     {
-        for (PieceSet ps = pos.extinction_piece_types(); ps;)
+        for (PieceSet ps = pos.extinction_piece_types(Us); ps;)
         {
             PieceType pt = pop_lsb(ps);
             if (pt != ALL_PIECES)
             {
-                // Single piece type extinction bonus
+                // Single piece type extinction bonus (only when symmetric; a lone
+                // asymmetric royal like Chess's king would otherwise add a fixed bias).
                 int denom = std::max(pos.count(Us, pt) - pos.extinction_piece_count(), 1);
-                if (pos.count(Them, pt) >= pos.extinction_opponent_piece_count() || pos.two_boards())
+                if (   (pos.extinction_piece_types(Them) & pt)
+                    && (pos.count(Them, pt) >= pos.extinction_opponent_piece_count() || pos.two_boards()))
                     score += make_score(1000000 / (500 + PieceValue[MG][pt]),
                                         1000000 / (500 + PieceValue[EG][pt])) / (denom * denom)
                             * (pos.extinction_value() / VALUE_MATE);
@@ -1529,7 +1531,7 @@ namespace {
             score += hand<WHITE>(pt) - hand<BLACK>(pt);
         }
 
-    score += (mobility[WHITE] - mobility[BLACK]) * (1 + pos.captures_to_hand() + pos.must_capture() + pos.check_counting());
+    score += (mobility[WHITE] - mobility[BLACK]) * (1 + pos.captures_to_hand() + (pos.must_capture(WHITE) && pos.must_capture(BLACK)) + pos.check_counting());
 
     // More complex interactions that require fully populated attack bitboards
     score +=  king<   WHITE>() - king<   BLACK>()

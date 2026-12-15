@@ -89,7 +89,7 @@ struct Variant {
   PieceType kingType = KING;
   bool checking = true;
   bool dropChecks = true;
-  bool mustCapture = false;
+  bool mustCapture[COLOR_NB] = {false, false};
   bool mustDrop = false;
   PieceType mustDropType = ALL_PIECES;
   bool pieceDrops = false;
@@ -147,6 +147,8 @@ struct Variant {
   bool extinctionPseudoRoyal = false;
   bool dupleCheck = false;
   PieceSet extinctionPieceTypes = NO_PIECE_SET;
+  PieceSet extinctionPieceTypesByColor[COLOR_NB] = {NO_PIECE_SET, NO_PIECE_SET};
+  bool extinctionPieceTypesByColorSet[COLOR_NB] = {false, false};
   int extinctionPieceCount = 0;
   int extinctionOpponentPieceCount = 0;
   PieceType flagPiece[COLOR_NB] = {ALL_PIECES, ALL_PIECES};

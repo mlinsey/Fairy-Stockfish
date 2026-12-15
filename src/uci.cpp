@@ -521,6 +521,23 @@ string UCI::move(const Position& pos, Move m) {
   if (is_pass(m) && CurrentProtocol == XBOARD)
       return "@@@@";
 
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      Color us = pos.side_to_move();
+      Square cur = from;
+      int count = jump_count(m);
+      string move = UCI::square(pos, cur);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          cur = cur + dir + dir;
+          move += UCI::square(pos, cur);
+      }
+      if (promotion_type(m) != NO_PIECE_TYPE)
+          move += pos.piece_to_char()[make_piece(BLACK, promotion_type(m))];
+      return move;
+  }
+
   if (is_gating(m) && gating_square(m) == to)
       from = to_sq(m), to = from_sq(m);
   else if (type_of(m) == CASTLING && !pos.is_chess960())
@@ -564,15 +581,12 @@ string UCI::move(const Position& pos, Move m) {
 
 Move UCI::to_move(const Position& pos, string& str) {
 
-  if (str.length() == 5)
-  {
-      if (str[4] == '=')
-          // shogi moves refraining from promotion might use equals sign
-          str.pop_back();
-      else
-          // Junior could send promotion piece in uppercase
-          str[4] = char(tolower(str[4]));
-  }
+  if (str.length() == 5 && str[4] == '=')
+      // shogi moves refraining from promotion might use equals sign
+      str.pop_back();
+  else if (str.length() >= 5 && (str.length() % 2 == 1) && isalpha(static_cast<unsigned char>(str.back())))
+      // Promotion piece may be uppercase
+      str.back() = char(tolower(static_cast<unsigned char>(str.back())));
 
   for (const auto& m : MoveList<LEGAL>(pos))
       if (str == UCI::move(pos, m) || (is_pass(m) && str == UCI::square(pos, from_sq(m)) + UCI::square(pos, to_sq(m))))

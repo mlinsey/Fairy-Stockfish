@@ -974,6 +974,22 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
                       b |= s2;
               }
           }
+          else if (pt == CHECKER)
+          {
+              int f = int(file_of(s));
+              int r = int(rank_of(s));
+              int dy = c == WHITE ? 1 : -1;
+              if (f > int(FILE_A) && f < int(max_file()) && r > int(RANK_1) && r < int(max_rank()))
+              {
+                  for (int dx : {-1, 1})
+                  {
+                      Square from = make_square(File(f - dx), Rank(r - dy));
+                      Square land = make_square(File(f + dx), Rank(r + dy));
+                      if ((pieces(c, CHECKER) & from) && !(occupied & land))
+                          b |= from;
+                  }
+              }
+          }
           else if (pt == JANGGI_CANNON)
               b |= attacks_bb(~c, move_pt, s, occupied) & attacks_bb(~c, move_pt, s, occupied & ~janggiCannons) & pieces(c, JANGGI_CANNON);
           else
@@ -1388,6 +1404,16 @@ bool Position::pseudo_legal(const Move m) const {
   if (pieces(us) & to)
       return false;
 
+  // Handle the special case of a checker quiet step
+  if (type_of(pc) == CHECKER)
+  {
+      if (!empty(to))
+          return false;
+      if (mandatory_pawn_promotion() && (promotion_pawn_types(us) & CHECKER) && (pawn_promotion_zone(us) & to))
+          return false;
+      return bool(moves_from(us, CHECKER, from) & to);
+  }
+
   // Handle the special case of a pawn move
   if (type_of(pc) == PAWN)
   {
@@ -1512,6 +1538,7 @@ bool Position::gives_check(Move m) const {
   case NORMAL:
   case DROP:
   case SPECIAL:
+  case JUMP_CAPTURE:
       return false;
 
   case PROMOTION:
@@ -1603,6 +1630,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   }
   st->capturedpromoted = is_promoted(to);
   st->unpromotedCapturedPiece = captured ? unpromoted_piece_on(to) : NO_PIECE;
+  st->jumpCapturedCount = 0;
   st->pass = is_pass(m);
 
   assert(color_of(pc) == us);
@@ -1622,6 +1650,44 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
       k ^= Zobrist::psq[captured][rfrom] ^ Zobrist::psq[captured][rto];
       captured = NO_PIECE;
+  }
+
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      Square cur = from;
+      int count = jump_count(m);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Square mid = cur + dir;
+          Square next = mid + dir;
+          Piece jumped = piece_on(mid);
+
+          assert(jumped != NO_PIECE);
+          assert(color_of(jumped) == them);
+          assert(type_of(jumped) != KING);
+
+          st->jumpCapturedSquares[i] = mid;
+          st->jumpCapturedPieces[i] = jumped;
+
+          if (type_of(jumped) == PAWN)
+              st->pawnKey ^= Zobrist::psq[jumped][mid];
+          else
+              st->nonPawnMaterial[them] -= PieceValue[MG][jumped];
+
+          remove_piece(mid);
+
+          k ^= Zobrist::psq[jumped][mid];
+          st->materialKey ^= Zobrist::psq[jumped][pieceCount[jumped]];
+
+          cur = next;
+      }
+      assert(cur == to);
+      st->jumpCapturedCount = count;
+#ifndef NO_THREADS
+      prefetch(thisThread->materialTable[material_key(var->endgameEval)]);
+#endif
+      st->rule50 = 0;
   }
 
   if (captured)
@@ -1891,9 +1957,11 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       // Update pawn hash key
       st->pawnKey ^= (type_of(m) != DROP ? Zobrist::psq[pc][from] : 0) ^ Zobrist::psq[pc][to];
   }
-  else if (type_of(m) == PROMOTION || type_of(m) == PIECE_PROMOTION)
+  else if (   type_of(m) == PROMOTION
+           || type_of(m) == PIECE_PROMOTION
+           || (type_of(m) == JUMP_CAPTURE && promotion_type(m) != NO_PIECE_TYPE))
   {
-      Piece promotion = make_piece(us, type_of(m) == PROMOTION ? promotion_type(m) : promoted_piece_type(type_of(pc)));
+      Piece promotion = make_piece(us, type_of(m) == PIECE_PROMOTION ? promoted_piece_type(type_of(pc)) : promotion_type(m));
 
       st->promotionPawn = piece_on(to);
       remove_piece(to);
@@ -1957,7 +2025,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   }
 
   // Set capture piece
-  st->capturedPiece = captured;
+  st->capturedPiece = type_of(m) == JUMP_CAPTURE ? st->jumpCapturedPieces[0] : captured;
 
   // Add gating piece
   if (is_gating(m))
@@ -2207,7 +2275,7 @@ void Position::undo_move(Move m) {
       st->gatesBB[us] |= gating_square(m);
   }
 
-  if (type_of(m) == PROMOTION)
+  if (type_of(m) == PROMOTION || (type_of(m) == JUMP_CAPTURE && promotion_type(m) != NO_PIECE_TYPE))
   {
       assert((pawn_promotion_zone(us) & to) || sittuyin_promotion());
       assert(type_of(pc) == promotion_type(m));
@@ -2245,7 +2313,12 @@ void Position::undo_move(Move m) {
       else
           move_piece(to, from); // Put the piece back at the source square
 
-      if (st->capturedPiece)
+      if (type_of(m) == JUMP_CAPTURE)
+      {
+          for (int i = 0; i < st->jumpCapturedCount; ++i)
+              put_piece(st->jumpCapturedPieces[i], st->jumpCapturedSquares[i]);
+      }
+      else if (st->capturedPiece)
       {
           Square capsq = to;
 
@@ -2380,6 +2453,25 @@ Key Position::key_after(Move m) const {
   Piece captured = piece_on(to);
   Key k = st->key ^ Zobrist::side;
 
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      Square cur = from;
+      int count = jump_count(m);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(sideToMove, jump_dir_right(m, i));
+          Square mid = cur + dir;
+          Piece jumped = piece_on(mid);
+          if (jumped)
+              k ^= Zobrist::psq[jumped][mid];
+          cur = mid + dir;
+      }
+      Piece destPc = promotion_type(m) != NO_PIECE_TYPE
+                   ? make_piece(sideToMove, promotion_type(m))
+                   : pc;
+      return k ^ Zobrist::psq[destPc][to] ^ Zobrist::psq[pc][from];
+  }
+
   if (captured)
   {
       k ^= Zobrist::psq[captured][to];
@@ -2498,9 +2590,9 @@ bool Position::see_ge(Move m, Value threshold) const {
   // Extinction
   if (   extinction_value() != VALUE_NONE
       && piece_on(to)
-      && (   (   (extinction_piece_types() & type_of(piece_on(to)))
+      && (   (   (extinction_piece_types(~sideToMove) & type_of(piece_on(to)))
               && pieceCount[piece_on(to)] == extinction_piece_count() + 1)
-          || (   (extinction_piece_types() & ALL_PIECES)
+          || (   (extinction_piece_types(~sideToMove) & ALL_PIECES)
               && count<ALL_PIECES>(~sideToMove) == extinction_piece_count() + 1)))
       return extinction_value() < VALUE_ZERO;
 
@@ -2776,7 +2868,7 @@ bool Position::is_immediate_game_end(Value& result, int ply) const {
   if (extinction_value() != VALUE_NONE && (!var->extinctionPseudoRoyal || blast_on_capture()))
   {
       for (Color c : { ~sideToMove, sideToMove })
-          for (PieceSet ps = extinction_piece_types(); ps;)
+          for (PieceSet ps = extinction_piece_types(c); ps;)
           {
               PieceType pt = pop_lsb(ps);
               if (   count_with_hand( c, pt) <= var->extinctionPieceCount

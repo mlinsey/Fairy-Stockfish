@@ -70,6 +70,9 @@ struct StateInfo {
   Bitboard   checkSquares[PIECE_TYPE_NB];
   Piece      capturedPiece;
   Square     captureSquare; // when != to_sq, e.g., en passant
+  int        jumpCapturedCount;
+  Square     jumpCapturedSquares[3];
+  Piece      jumpCapturedPieces[3];
   Piece      promotionPawn;
   Bitboard   nonSlidingRiders;
   Bitboard   flippedPieces;
@@ -168,6 +171,7 @@ public:
   bool checking_permitted() const;
   bool drop_checks() const;
   bool must_capture() const;
+  bool must_capture(Color c) const;
   bool has_capture() const;
   bool must_drop() const;
   bool piece_drops() const;
@@ -209,6 +213,7 @@ public:
   Value extinction_value(int ply = 0) const;
   bool extinction_claim() const;
   PieceSet extinction_piece_types() const;
+  PieceSet extinction_piece_types(Color c) const;
   bool extinction_single_piece() const;
   int extinction_piece_count() const;
   int extinction_opponent_piece_count() const;
@@ -290,6 +295,9 @@ public:
   bool virtual_drop(Move m) const;
   bool capture(Move m) const;
   bool capture_or_promotion(Move m) const;
+  Value captured_value(Move m, Phase ph = MG) const;
+  PieceType primary_captured_type(Move m) const;
+  bool captures_extinction_piece(Move m) const;
   Square capture_square(Square to) const;
   bool gives_check(Move m) const;
   Piece moved_piece(Move m) const;
@@ -652,7 +660,12 @@ inline bool Position::drop_checks() const {
 
 inline bool Position::must_capture() const {
   assert(var != nullptr);
-  return var->mustCapture;
+  return var->mustCapture[sideToMove];
+}
+
+inline bool Position::must_capture(Color c) const {
+  assert(var != nullptr);
+  return var->mustCapture[c];
 }
 
 inline bool Position::has_capture() const {
@@ -1051,15 +1064,22 @@ inline bool Position::extinction_claim() const {
   return var->extinctionClaim;
 }
 
+inline PieceSet Position::extinction_piece_types(Color c) const {
+  assert(var != nullptr);
+  return var->extinctionPieceTypesByColorSet[c]
+       ? var->extinctionPieceTypesByColor[c]
+       : var->extinctionPieceTypes;
+}
+
 inline PieceSet Position::extinction_piece_types() const {
   assert(var != nullptr);
-  return var->extinctionPieceTypes;
+  return extinction_piece_types(WHITE) | extinction_piece_types(BLACK);
 }
 
 inline bool Position::extinction_single_piece() const {
   assert(var != nullptr);
   return   var->extinctionValue == -VALUE_MATE
-        && (var->extinctionPieceTypes & ~piece_set(ALL_PIECES));
+        && (extinction_piece_types() & ~piece_set(ALL_PIECES));
 }
 
 inline int Position::extinction_piece_count() const {
@@ -1317,6 +1337,30 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
   if (var->fastAttacks || var->fastAttacks2)
       return attacks_bb(c, pt, s, byTypeBB[ALL_PIECES]) & board_bb();
 
+  if (pt == CHECKER)
+  {
+      Bitboard targets = 0;
+      int f = int(file_of(s));
+      int r = int(rank_of(s));
+      int dy = c == WHITE ? 1 : -1;
+      int y2 = r + 2 * dy;
+      if (y2 >= int(RANK_1) && y2 <= int(max_rank()))
+      {
+          for (int dx : {-1, 1})
+          {
+              int x2 = f + 2 * dx;
+              if (x2 >= int(FILE_A) && x2 <= int(max_file()))
+              {
+                  Square mid = make_square(File(f + dx), Rank(r + dy));
+                  Square land = make_square(File(x2), Rank(y2));
+                  if (!(byTypeBB[ALL_PIECES] & land))
+                      targets |= square_bb(mid);
+              }
+          }
+      }
+      return targets & board_bb(c, pt);
+  }
+
   PieceType movePt = pt == KING ? king_type() : pt;
   Bitboard b = attacks_bb(c, movePt, s, byTypeBB[ALL_PIECES]);
   // Xiangqi soldier
@@ -1477,13 +1521,89 @@ inline bool Position::is_chess960() const {
 
 inline bool Position::capture_or_promotion(Move m) const {
   assert(is_ok(m));
-  return type_of(m) == PROMOTION || type_of(m) == EN_PASSANT || (type_of(m) != CASTLING && !empty(to_sq(m)));
+  return type_of(m) == PROMOTION || type_of(m) == EN_PASSANT || type_of(m) == JUMP_CAPTURE || (type_of(m) != CASTLING && !empty(to_sq(m)));
 }
 
 inline bool Position::capture(Move m) const {
   assert(is_ok(m));
   // Castling is encoded as "king captures rook"
-  return (!empty(to_sq(m)) && type_of(m) != CASTLING && from_sq(m) != to_sq(m)) || type_of(m) == EN_PASSANT;
+  return (!empty(to_sq(m)) && type_of(m) != CASTLING && from_sq(m) != to_sq(m)) || type_of(m) == EN_PASSANT || type_of(m) == JUMP_CAPTURE;
+}
+
+inline Value Position::captured_value(Move m, Phase ph) const {
+  assert(is_ok(m));
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      Value total = VALUE_ZERO;
+      Color us = sideToMove;
+      Square cur = from_sq(m);
+      int count = jump_count(m);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Square mid = cur + dir;
+          total += PieceValue[ph][piece_on(mid)];
+          cur = mid + dir;
+      }
+      return total;
+  }
+  if (type_of(m) == EN_PASSANT)
+      return PieceValue[ph][piece_on(capture_square(to_sq(m)))];
+  return PieceValue[ph][piece_on(to_sq(m))];
+}
+
+inline PieceType Position::primary_captured_type(Move m) const {
+  assert(is_ok(m));
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      PieceType best = NO_PIECE_TYPE;
+      Value bestVal = Value(-1);
+      Color us = sideToMove;
+      Square cur = from_sq(m);
+      int count = jump_count(m);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Square mid = cur + dir;
+          Piece pc = piece_on(mid);
+          if (pc != NO_PIECE && PieceValue[MG][pc] > bestVal)
+          {
+              bestVal = PieceValue[MG][pc];
+              best = type_of(pc);
+          }
+          cur = mid + dir;
+      }
+      return best;
+  }
+  if (type_of(m) == EN_PASSANT)
+      return type_of(piece_on(capture_square(to_sq(m))));
+  return type_of(piece_on(to_sq(m)));
+}
+
+inline bool Position::captures_extinction_piece(Move m) const {
+  if (extinction_value() != -VALUE_MATE)
+      return false;
+  PieceSet extTypes = extinction_piece_types(~sideToMove);
+  if (!extTypes)
+      return false;
+  if (type_of(m) == JUMP_CAPTURE)
+  {
+      Color us = sideToMove;
+      Square cur = from_sq(m);
+      int count = jump_count(m);
+      for (int i = 0; i < count; ++i)
+      {
+          Direction dir = checker_jump_dir(us, jump_dir_right(m, i));
+          Square mid = cur + dir;
+          Piece pc = piece_on(mid);
+          if (pc != NO_PIECE && (extTypes & type_of(pc)))
+              return true;
+          cur = mid + dir;
+      }
+      return false;
+  }
+  Piece pc = piece_on(type_of(m) == EN_PASSANT ? capture_square(to_sq(m)) : to_sq(m));
+  return pc != NO_PIECE && (extTypes & type_of(pc));
 }
 
 inline Square Position::capture_square(Square to) const {
