@@ -334,7 +334,7 @@ namespace {
             }
         }
 
-        // Jump captures (1 to 3 chained forward diagonal hops)
+        // Jump captures (1 to 4 chained forward diagonal hops)
         if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
         {
             auto emit_jump = [&](Square to, int count, int dirs, bool stopsEarly) {
@@ -567,10 +567,13 @@ namespace {
     }
 
     // King moves
-    if (pos.count<KING>(Us) && (!Checks || pos.blockers_for_king(~Us) & ksq))
+    const bool directKingCheck = Checks && pos.count<KING>(~Us) && pos.king_type(Us) != pos.king_type(~Us);
+    if (pos.count<KING>(Us) && (!Checks || (pos.blockers_for_king(~Us) & ksq) || directKingCheck))
     {
         Bitboard b = (  (pos.attacks_from(Us, KING, ksq) & pos.pieces())
                       | (pos.moves_from(Us, KING, ksq) & ~pos.pieces())) & (Type == EVASIONS ? ~pos.pieces(Us) : target);
+        if (Checks && !(pos.blockers_for_king(~Us) & ksq))
+            b &= pos.check_squares(KING);
         while (b)
             moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, ksq, pop_lsb(b));
 

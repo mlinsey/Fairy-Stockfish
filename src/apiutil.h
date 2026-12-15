@@ -443,10 +443,34 @@ inline bool has_insufficient_material(Color c, const Position& pos) {
     if ((pos.pieces(c) & unbound) && (popcount(pos.pieces() ^ restricted) >= 2 || pos.stalemate_value() != VALUE_DRAW || pos.check_counting() || pos.makpong()))
         return false;
 
-    // Non-draw stalemate with lone custom king
-    if (   pos.stalemate_value() != VALUE_DRAW && (pos.king_type(c) != KING || pos.king_type(~c) != KING)
-        && pos.pieces(c, KING) && (pos.board_bb(c, KING) & pos.board_bb(~c, KING)))
-        return false;
+    // Non-draw stalemate with lone custom king, or asymmetric royal checkmate/stalemate
+    if (pos.pieces(c, KING))
+    {
+        if (pos.king_type(c) == pos.king_type(~c))
+        {
+            if (   pos.stalemate_value() != VALUE_DRAW && pos.king_type(c) != KING
+                && (pos.board_bb(c, KING) & pos.board_bb(~c, KING)))
+                return false;
+        }
+        else if (pos.pieces(~c, KING))
+        {
+            const bool strongerRoyal =
+                is_custom(pos.king_type(c)) || is_custom(pos.king_type(~c))
+                || bool(  attacks_bb(c, pos.king_type(c), SQ_E5, Bitboard(0))
+                        & ~attacks_bb(~c, pos.king_type(~c), SQ_E5, Bitboard(0)));
+            Bitboard enemyRegion = pos.board_bb(~c, KING);
+            Bitboard attackReach = 0;
+            if (strongerRoyal)
+                for (Bitboard b = enemyRegion; b;)
+                    attackReach |= attacks_bb(~c, pos.king_type(c), pop_lsb(b), Bitboard(0));
+            if (strongerRoyal && (pos.board_bb(c, KING) & attackReach))
+                return false;
+            if (   pos.stalemate_value() != VALUE_DRAW
+                && (pos.board_bb(c, KING) & enemyRegion)
+                && popcount(enemyRegion) <= 1)
+                return false;
+        }
+    }
 
     return true;
 }
@@ -1064,16 +1088,42 @@ inline FenValidation validate_fen(const std::string& fen, const Variant* v, bool
         if (check_number_of_kings(fenParts[0], startFenParts[0], v) == NOK)
             return FEN_INVALID_NUMBER_OF_KINGS;
 
-        // check for touching kings if there are exactly two royal kings on the board (excluding pocket)
-        if (   v->kingType[WHITE] == KING && v->kingType[BLACK] == KING
+        // check for touching/attacking kings if there are exactly two royal kings on the board (excluding pocket)
+        if (   !is_custom(v->kingType[WHITE]) && !is_custom(v->kingType[BLACK])
             && piece_count(fenParts[0], WHITE, KING, v) - piece_count(pocket, WHITE, KING, v) == 1
             && piece_count(fenParts[0], BLACK, KING, v) - piece_count(pocket, BLACK, KING, v) == 1)
         {
             std::array<CharSquare, 2> kingPositions;
             kingPositions[WHITE] = board.get_square_for_piece(v->pieceToChar[make_piece(WHITE, KING)]);
             kingPositions[BLACK] = board.get_square_for_piece(v->pieceToChar[make_piece(BLACK, KING)]);
-            if (check_touching_kings(board, kingPositions) == NOK)
-                return FEN_TOUCHING_KINGS;
+            if (v->kingType[WHITE] == KING && v->kingType[BLACK] == KING)
+            {
+                if (check_touching_kings(board, kingPositions) == NOK)
+                    return FEN_TOUCHING_KINGS;
+            }
+            else if (kingPositions[WHITE].rowIdx >= 0 && kingPositions[BLACK].rowIdx >= 0)
+            {
+                Bitboard occupied = 0;
+                for (int r = 0; r < board.get_nb_ranks(); ++r)
+                    for (int f = 0; f < board.get_nb_files(); ++f)
+                        if (board.get_piece(r, f) != ' ')
+                            occupied |= make_square(File(f), Rank(r));
+                Square wSq = make_square(File(kingPositions[WHITE].fileIdx), Rank(kingPositions[WHITE].rowIdx));
+                Square bSq = make_square(File(kingPositions[BLACK].fileIdx), Rank(kingPositions[BLACK].rowIdx));
+                bool wAttacksB =   (!v->mobilityRegion[WHITE][KING] || (v->mobilityRegion[WHITE][KING] & bSq))
+                                && bool(attacks_bb(WHITE, v->kingType[WHITE], wSq, occupied) & bSq);
+                bool bAttacksW =   (!v->mobilityRegion[BLACK][KING] || (v->mobilityRegion[BLACK][KING] & wSq))
+                                && bool(attacks_bb(BLACK, v->kingType[BLACK], bSq, occupied) & wSq);
+                bool invalidSideCheck = fenParts.size() >= 2
+                                     && ((fenParts[1][0] == 'w' && wAttacksB)
+                                         || (fenParts[1][0] == 'b' && bAttacksW));
+                if ((wAttacksB && bAttacksW) || invalidSideCheck)
+                {
+                    std::cerr << "King pieces are attacking each other." << std::endl;
+                    std::cerr << board << std::endl;
+                    return FEN_TOUCHING_KINGS;
+                }
+            }
         }
     }
 

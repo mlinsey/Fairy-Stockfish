@@ -159,7 +159,6 @@ public:
   File castling_king_file() const;
   PieceType castling_king_piece(Color c) const;
   PieceSet castling_rook_pieces(Color c) const;
-  PieceType king_type() const;
   PieceType king_type(Color c) const;
   PieceType nnue_king() const;
   Square nnue_king_square(Color c) const;
@@ -594,11 +593,6 @@ inline PieceType Position::castling_king_piece(Color c) const {
 inline PieceSet Position::castling_rook_pieces(Color c) const {
   assert(var != nullptr);
   return var->castlingRookPieces[c];
-}
-
-inline PieceType Position::king_type() const {
-  assert(var != nullptr);
-  return var->kingType[sideToMove];
 }
 
 inline PieceType Position::king_type(Color c) const {

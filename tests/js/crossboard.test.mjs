@@ -520,7 +520,10 @@ castlingRookQueensideFile = a
 flyingGeneral = false
 chasingRule = none
 stalemateValue = loss
-startFen = rjevkvjer/9/1c5c1/w1w1w1w1w/9/9/9/9/PPPPPPPPP/RNBQKBNR1[] w KQ - 0 1
+startFen = rjevkvejr/9/1c5c1/w1w1w1w1w/9/9/9/9/PPPPPPPPP/RNBQKBNR1 w KQ - 0 1
+
+[asymmetric-king-draw:asymmetric-king-test]
+stalemateValue = draw
 `);
 
   // 9x9 four-hop jump chain + push/pop + moveStack + SAN
@@ -539,6 +542,12 @@ startFen = rjevkvjer/9/1c5c1/w1w1w1w1w/9/9/9/9/PPPPPPPPP/RNBQKBNR1[] w KQ - 0 1
   assert.equal(fourShogi.fen(), "9/9/9/9/9/9/9/9/4K3r~[] w - - 0 2");
   fourShogi.pop();
   assert.equal(fourShogi.fen(), "m8/1F7/9/3F5/9/5F3/9/7F1/4K4[] b - - 0 1");
+  assert.equal(
+    fourShogi.push("a9c7e5g3i1R"),
+    true,
+    "uppercase 4-hop jump promotion must parse",
+  );
+  assert.equal(fourShogi.moveStack(), "a9c7e5g3i1r");
   fourShogi.delete();
 
   // Promoted Shogi pawn (+F) jumped and undone preserves +F metadata
@@ -604,21 +613,128 @@ startFen = rjevkvjer/9/1c5c1/w1w1w1w1w/9/9/9/9/PPPPPPPPP/RNBQKBNR1[] w KQ - 0 1
   );
   asymBlack.delete();
 
-  // Diagonal king adjacency: White 8-way king can check Black 4-way general diagonally
+  // Palace-edge movement: general on d10 can only step to e10 and d9
+  const palaceEdge = new ffish.Board(
+    "asymmetric-king-test",
+    "3k5/9/9/9/9/9/9/9/4K4/9[] b - - 0 1",
+  );
+  assert.deepEqual(
+    palaceEdge.legalMoves().split(" ").sort(),
+    ["d10d9", "d10e10"],
+    "Black general on palace corner must have only 2 orthogonal moves",
+  );
+  palaceEdge.delete();
+
+  // Diagonal king adjacency: White 8-way king can check Black 4-way general diagonally,
+  // while orthogonal adjacency inside the palace is illegal
   const diagCheck = new ffish.Board(
     "asymmetric-king-test",
     "9/9/4k4/9/4K4/9/9/9/9/9[] w - - 0 1",
   );
-  assert.equal(diagCheck.push("e6d7"), true, "White king may step diagonally adjacent to Black general");
-  assert.equal(diagCheck.isCheck(), true, "White 8-way king on d7 checks Black 4-way general on e8");
+  assert.equal(
+    diagCheck.legalMoves().split(" ").includes("e6d7"),
+    true,
+    "diagonal step checking Black general must be legal",
+  );
+  assert.equal(
+    diagCheck.push("e6d7"),
+    true,
+    "White king may step diagonally adjacent to Black general",
+  );
+  assert.equal(
+    diagCheck.isCheck(),
+    true,
+    "White 8-way king on d7 checks Black 4-way general on e8",
+  );
   diagCheck.delete();
 
+  const orthoIllegal = new ffish.Board(
+    "asymmetric-king-test",
+    "9/4k4/9/4K4/9/9/9/9/9/9[] w - - 0 1",
+  );
+  assert.equal(
+    orthoIllegal.push("e7e8"),
+    false,
+    "White king must not step orthogonally adjacent to Black general inside palace",
+  );
+  orthoIllegal.delete();
+
+  // Asymmetric FEN validation: reject mutually attacking royals and side-not-to-move in check,
+  // while accepting a legal one-way diagonal check by White's king
+  assert.equal(
+    ffish.validateFen(
+      "9/4k4/4K4/9/9/9/9/9/9/9 w - - 0 1",
+      "asymmetric-king-test",
+    ),
+    -9,
+    "mutually attacking orthogonal royals inside palace must fail FEN validation",
+  );
+  assert.equal(
+    ffish.validateFen(
+      "9/9/4k4/3K5/9/9/9/9/9/9 w - - 0 1",
+      "asymmetric-king-test",
+    ),
+    -9,
+    "White-to-move position where White king already attacks Black general must fail FEN validation",
+  );
+  assert.equal(
+    ffish.validateFen(
+      "9/9/4k4/3K5/9/9/9/9/9/9 b - - 0 1",
+      "asymmetric-king-test",
+    ),
+    1,
+    "Black-to-move position with White king diagonally checking Black general must pass FEN validation",
+  );
+
+  // Asymmetric insufficient material: White 8-way king can mate Black palace general (even with stalemate=draw),
+  // whereas Black's lone palace general cannot mate or stalemate White's unrestricted king
+  for (const variant of ["asymmetric-king-test", "asymmetric-king-draw"]) {
+    const loneRoyals = new ffish.Board(
+      variant,
+      "3k5/9/4K4/9/9/9/9/9/9/9[] w - - 0 1",
+    );
+    assert.equal(
+      loneRoyals.hasInsufficientMaterial(true),
+      false,
+      `${variant}: White 8-way king has sufficient material to mate Black palace general`,
+    );
+    assert.equal(
+      loneRoyals.hasInsufficientMaterial(false),
+      true,
+      `${variant}: Black lone palace general has insufficient material against White king`,
+    );
+    // Search must also find the direct diagonal king checkmate e8e9 (mate in 1)
+    const mateLines = loneRoyals.candidateMoves(2, 0, 1).trim();
+    assert.equal(
+      mateLines,
+      "e8e9 mate 1",
+      `${variant}: search must find lone-king diagonal mate e8e9`,
+    );
+    loneRoyals.delete();
+  }
+
   // Rank-10 uppercase pawn promotion parsing (even-length 6-char UCI like e9e10Q)
+  // and rejection of malformed trailing '=' after promotion piece
   const rank10Promo = new ffish.Board(
     "asymmetric-king-test",
-    "3k5/4P4/9/9/9/9/9/9/9/4K4[] w - - 0 1",
+    "9/3kP4/9/9/9/9/9/9/9/4K4[] w - - 0 1",
   );
-  assert.equal(rank10Promo.push("e9e10Q"), true, "uppercase rank-10 pawn promotion must parse");
+  assert.equal(
+    rank10Promo.push("e9e10q="),
+    false,
+    "malformed trailing '=' after promotion piece must be rejected",
+  );
+  assert.equal(
+    rank10Promo.push("e9e10Q"),
+    true,
+    "uppercase rank-10 pawn promotion must parse",
+  );
+  assert.equal(rank10Promo.moveStack(), "e9e10q");
+  assert.equal(
+    rank10Promo.fen().split(" ")[0].startsWith("4Q"),
+    true,
+    "rank-10 promotion must place Queen on e10",
+  );
   rank10Promo.delete();
 }
 

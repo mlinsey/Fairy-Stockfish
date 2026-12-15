@@ -123,18 +123,19 @@ void on_variant_change(const Option &o) {
                             : pt == FERS && v->cambodianMoves ? "ifD"
                                                               : "";
             // Janggi palace moves
-            if (v->diagonalLines)
-            {
-                PieceType pt2 = pt == KING ? v->kingType[WHITE] : pt;
+            auto janggiSuffix = [&](PieceType pt2) {
+                if (!v->diagonalLines)
+                    return string("");
                 if (pt2 == WAZIR)
-                    suffix += "F";
-                else if (pt2 == SOLDIER)
-                    suffix += "fF";
-                else if (pt2 == ROOK)
-                    suffix += "B";
-                else if (pt2 == JANGGI_CANNON)
-                    suffix += "pB";
-            }
+                    return string("F");
+                if (pt2 == SOLDIER)
+                    return string("fF");
+                if (pt2 == ROOK)
+                    return string("B");
+                if (pt2 == JANGGI_CANNON)
+                    return string("pB");
+                return string("");
+            };
             // Castling
             if (pt == KING && v->castling)
                  suffix += "O" + std::to_string((v->castlingKingsideFile - v->castlingQueensideFile) / 2);
@@ -149,7 +150,13 @@ void on_variant_change(const Option &o) {
                     suffix += "s";
                 suffix += "@" + std::to_string(pt == PAWN && !v->promotionZonePawnDrops && v->promotionRegion[WHITE] ? rank_of(lsb(v->promotionRegion[WHITE])) : v->maxRank + 1);
             }
-            sync_cout << "piece " << v->pieceToChar[pt] << "& " << pieceMap.find(pt == KING ? v->kingType[WHITE] : pt)->second->betza << suffix << sync_endl;
+            if (pt == KING && v->kingType[WHITE] != v->kingType[BLACK])
+            {
+                sync_cout << "piece " << v->pieceToChar[make_piece(WHITE, KING)] << " " << pieceMap.find(v->kingType[WHITE])->second->betza << janggiSuffix(v->kingType[WHITE]) << suffix << sync_endl;
+                sync_cout << "piece " << v->pieceToChar[make_piece(BLACK, KING)] << " " << pieceMap.find(v->kingType[BLACK])->second->betza << janggiSuffix(v->kingType[BLACK]) << suffix << sync_endl;
+            }
+            else
+                sync_cout << "piece " << v->pieceToChar[pt] << "& " << pieceMap.find(pt == KING ? v->kingType[WHITE] : pt)->second->betza << janggiSuffix(pt == KING ? v->kingType[WHITE] : pt) << suffix << sync_endl;
             PieceType promType = v->promotedPieceType[pt];
             if (promType)
                 sync_cout << "piece +" << v->pieceToChar[pt] << "& " << pieceMap.find(promType)->second->betza << sync_endl;

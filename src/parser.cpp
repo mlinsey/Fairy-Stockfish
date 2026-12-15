@@ -675,7 +675,7 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
             // since custom pieces are only initialized on loading of the variant.
             // We will assume this is valid, but it might cause problems later if it's not.
             for (Color c : {WHITE, BLACK})
-                if (!is_custom(v->kingType[c]))
+                if ((c == WHITE || v->kingType[BLACK] != v->kingType[WHITE]) && !is_custom(v->kingType[c]))
                 {
                     const PieceInfo* pi = pieceMap.find(v->kingType[c])->second;
                     if (   pi->hopper[0][MODALITY_QUIET].size()
