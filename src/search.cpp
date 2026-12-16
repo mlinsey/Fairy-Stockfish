@@ -1591,7 +1591,9 @@ moves_loop: // When in check, search starts from here
     if (!ss->inCheck && !forcedCapture && pos.stalemate_value() != VALUE_DRAW)
     {
         Color us = pos.side_to_move();
-        bool checkNoMoves = !pos.pieces(us);
+        // A converted man cannot step onto the last rank. Check actual
+        // legal moves here, including the constraints on Shogi drops.
+        bool checkNoMoves = !pos.pieces(us) || (pos.checker_jump_types() && pos.shared_promotion_types(us));
         if (!checkNoMoves && pos.checker_jump_types())
         {
             bool hasMove = false;

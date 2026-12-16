@@ -45,6 +45,7 @@ namespace Zobrist {
   Key inHand[PIECE_NB][SQUARE_NB];
   Key checks[COLOR_NB][CHECKS_NB];
   Key wall[SQUARE_NB];
+  Key promoted[SQUARE_NB];
   Key endgame[EG_EVAL_NB];
 }
 
@@ -187,6 +188,9 @@ void Position::init() {
 
   for (int i = NO_EG_EVAL; i < EG_EVAL_NB; ++i)
       Zobrist::endgame[i] = rng.rand<Key>();
+
+  for (Square s = SQ_A1; s <= SQ_MAX; ++s)
+      Zobrist::promoted[s] = rng.rand<Key>();
 
   // Prepare the cuckoo tables
   std::memset(cuckoo, 0, sizeof(cuckoo));
@@ -634,6 +638,8 @@ void Position::set_state(StateInfo* si) const {
       Square s = pop_lsb(b);
       Piece pc = piece_on(s);
       si->key ^= Zobrist::psq[pc][s];
+      if ((shared_promotion_types(WHITE) || shared_promotion_types(BLACK)) && is_promoted(s))
+          si->key ^= Zobrist::promoted[s];
 
       if (!pc)
           si->key ^= Zobrist::wall[s];
@@ -723,7 +729,9 @@ string Position::fen(bool sfen, bool showPromoted, int countStarted, std::string
                   ss << piece_to_char()[piece_on(make_square(f, r))];
 
                   // Set promoted pieces
-                  if (((captures_to_hand() && !drop_loop()) || two_boards() ||  showPromoted) && is_promoted(make_square(f, r)))
+                  if (((captures_to_hand() && !drop_loop()) || two_boards() || showPromoted
+                       || shared_promotion_types(WHITE) || shared_promotion_types(BLACK))
+                      && is_promoted(make_square(f, r)))
                       ss << "~";
               }
           }
@@ -1596,6 +1604,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   thisThread->nodes.fetch_add(1, std::memory_order_relaxed);
 #endif
   Key k = st->key ^ Zobrist::side;
+  const Bitboard oldPromoted = promotedPieces;
 
   // Copy some fields of the old state to our new StateInfo object except the
   // ones which are going to be recalculated from scratch anyway and then switch
@@ -2198,6 +2207,12 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       byTypeBB[ALL_PIECES] |= gating_square(m);
       k ^= Zobrist::wall[gating_square(m)];
   }
+
+  // Converted units may move like a native unit but cannot promote again.
+  // Include changes from normal moves, promotions and every jump victim.
+  if (shared_promotion_types(WHITE) || shared_promotion_types(BLACK))
+      for (Bitboard b = oldPromoted ^ promotedPieces; b; )
+          k ^= Zobrist::promoted[pop_lsb(b)];
 
   // Update the key with the final value
   st->key = k;

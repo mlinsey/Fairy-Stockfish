@@ -344,13 +344,15 @@ namespace {
     constexpr int dy = Us == WHITE ? 1 : -1;
     const Bitboard pawnPromZone = pos.pawn_promotion_zone(Us);
     const bool crown = pos.checker_crown(pt);
-    const bool canPromote = !crown && bool(pos.promotion_pawn_types(Us) & pt);
+    const bool promotes = !crown && bool(pos.promotion_pawn_types(Us) & pt);
     const Bitboard boardMask = pos.board_bb(Us, pt);
 
     Bitboard bb = pos.pieces(Us, pt);
     while (bb)
     {
         Square from = pop_lsb(bb);
+        const bool converted = pos.shared_promotion_types(Us) && pos.is_promoted(from);
+        const bool canPromote = promotes && !converted;
         int f0 = int(file_of(from));
         int r0 = int(rank_of(from));
 
@@ -368,7 +370,7 @@ namespace {
                 Square to = make_square(File(x1), Rank(y1));
                 if (!pos.empty(to) || !(boardMask & to))
                     continue;
-                if (!crown && pos.shared_promotion_types(Us) && pos.is_promoted(from)
+                if (!crown && converted
                     && relative_rank(Us, to, pos.max_rank()) == pos.max_rank())
                     continue;
                 if (canPromote && (pawnPromZone & to))
@@ -477,11 +479,11 @@ namespace {
         Bitboard b1 = b & target;
         Bitboard promotion_zone = pos.promotion_zone(Us);
         Bitboard pawn_promotion_zone = pos.pawn_promotion_zone(Us);
-        PieceType promPt = pos.shared_promotion_types(Us) && pos.is_promoted(from)
-                         ? NO_PIECE_TYPE : pos.promoted_piece_type(Pt);
+        const bool converted = pos.shared_promotion_types(Us) && pos.is_promoted(from);
+        PieceType promPt = converted ? NO_PIECE_TYPE : pos.promoted_piece_type(Pt);
         Bitboard b2 = promPt && (!pos.promotion_limit(promPt) || pos.promotion_limit(promPt) > pos.count(Us, promPt)) ? b1 : Bitboard(0);
         Bitboard b3 = pos.piece_demotion() && pos.is_promoted(from) ? b1 : Bitboard(0);
-        Bitboard pawnPromotions = (pos.promotion_pawn_types(Us) & Pt) ? (b & (Type == EVASIONS ? target : ~pos.pieces(Us)) & pawn_promotion_zone) : Bitboard(0);
+        Bitboard pawnPromotions = !converted && (pos.promotion_pawn_types(Us) & Pt) ? (b & (Type == EVASIONS ? target : ~pos.pieces(Us)) & pawn_promotion_zone) : Bitboard(0);
         Bitboard epSquares = (pos.en_passant_types(Us) & Pt) ? (attacks & ~quiets & pos.ep_squares() & ~pos.pieces()) : Bitboard(0);
 
         // target squares considering pawn promotions
@@ -513,6 +515,8 @@ namespace {
             for (PieceSet ps = pos.shared_promotion_types(Us); ps;)
             {
                 PieceType form = pop_msb(ps);
+                if (!(pos.piece_types() & form) || (pos.promotion_limit(form) && pos.promotion_limit(form) <= pos.count(Us, form)))
+                    continue;
                 Bitboard targets = b2 & pos.board_bb(Us, form);
                 if (Type == QUIET_CHECKS)
                     targets &= pos.check_squares(form);

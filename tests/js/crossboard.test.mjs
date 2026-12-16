@@ -809,6 +809,12 @@ sharedPromotionTypesBlack = qrbnp
 promotionRegionWhite = -
 promotionPieceTypesWhite = qrbnsg
 
+[crossboard-shared-men:fourhop-shogi]
+sharedPromotionTypesWhite = m
+promotionPawnTypesWhite = m
+pawnPromotionRegionWhite = *8 *9
+promotionPieceTypesWhite = r
+
 [crossboard-wide-crown:crossboard-checkers]
 maxRank = 9
 maxFile = 9
@@ -816,6 +822,10 @@ startFen = K8/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/2Z6[] w - - 0 1
 capturesToHand = true
 capturesToHandWhite = true
 capturesToHandAsWhite = m:p
+
+[crossboard-tall-crown:crossboard-wide-crown]
+maxRank = 10
+startFen = 9/K8/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/2Z6[] w - - 0 1
 `);
 {
   const game = new ffish.Board("crossboard-shared",
@@ -835,7 +845,41 @@ capturesToHandAsWhite = m:p
   lastRank.delete();
 }
 {
-  const wide = new ffish.Board("crossboard-wide-crown");
+  const man = new ffish.Board("crossboard-shared-men",
+    "9/9/9/2F6/9/9/9/9/K8[] w - - 0 1");
+  assert.ok(man.push("c6c7m"));
+  assert.match(man.fen(), /2M~6/);
+  man.delete();
+  const blocked = new ffish.Board("crossboard-shared-men",
+    "9/9/2F6/9/9/9/9/9/K8[] w - - 0 1");
+  assert.ok(!blocked.legalMoves().split(" ").includes("c7c8m"));
+  blocked.delete();
+
+  // A two-step jump may land on the last rank, but the man cannot
+  // promote again, including in variants with a multi-rank zone.
+  const chain = new ffish.Board("crossboard-shared-men",
+    "9/3m5/9/1m7/M~8/9/9/9/K8[] w - - 0 1");
+  const start = chain.fen();
+  assert.deepEqual(chain.legalMoves().split(" ").filter(m => m.startsWith("a5")), ["a5c7e9"]);
+  assert.ok(chain.push("a5c7e9"));
+  assert.match(chain.fen(), /^4M~4.*\[FF\]/);
+  chain.pop();
+  assert.equal(chain.fen(), start);
+  chain.delete();
+  const converted = new ffish.Board("crossboard-shared-men",
+    "9/9/2M~6/9/9/9/9/9/K8[] w - - 0 1");
+  assert.deepEqual(converted.legalMoves().split(" ").filter(m => m.startsWith("c7")).sort(),
+    ["c7b8", "c7d8"]);
+  converted.delete();
+
+  const immobile = new ffish.Board("crossboard-shared-men",
+    "KM~7/FM~7/9/9/2m1m4/3F5/9/9/9[] b - - 0 1");
+  assert.deepEqual(immobile.candidateMoves(1, 0, 2).trim().split("\n").sort(),
+    ["c5e3 mate 1", "e5c3 mate 1"]);
+  immobile.delete();
+}
+for (const variant of ["crossboard-wide-crown", "crossboard-tall-crown"]) {
+  const wide = new ffish.Board(variant);
   const route = "c1a3c5a7c9e7c5e3g1i3g5e7g9i7g5e3c1";
   const original = wide.fen();
   assert.ok(wide.legalMoves().split(" ").includes(route));
