@@ -92,6 +92,7 @@ struct Variant {
   bool mustCapture[COLOR_NB] = {false, false};
   PieceSet checkerJumpTypes = NO_PIECE_SET;
   PieceSet checkerCrownTypes = NO_PIECE_SET;
+  PieceSet sharedPromotionTypes[COLOR_NB] = {NO_PIECE_SET, NO_PIECE_SET};
   bool mustDrop = false;
   PieceType mustDropType = ALL_PIECES;
   bool pieceDrops = false;

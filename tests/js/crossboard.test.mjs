@@ -801,4 +801,50 @@ stalemateValue = draw
   rank10Promo.delete();
 }
 
+// Extra promotions share the Shogi zone, including mandatory promotion.
+// A Shogi piece that becomes a Chess pawn cannot promote twice.
+ffish.loadVariantConfig(`
+[crossboard-shared:crossboard-pure]
+sharedPromotionTypesBlack = qrbnp
+promotionRegionWhite = -
+promotionPieceTypesWhite = qrbnsg
+
+[crossboard-wide-crown:crossboard-checkers]
+maxRank = 9
+maxFile = 9
+startFen = K8/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/9/1m1m1m1m1/2Z6[] w - - 0 1
+capturesToHand = true
+capturesToHandWhite = true
+capturesToHandAsWhite = m:p
+`);
+{
+  const game = new ffish.Board("crossboard-shared",
+    "8k/9/9/9/9/3f5/9/9/K8[] b - - 0 1");
+  const moves = game.legalMoves().split(" ");
+  for (const move of ["d4d3", "d4d3+", "d4d3q", "d4d3p"])
+    assert.ok(moves.includes(move), move);
+  for (const move of ["d4d3p", "a1a2", "d3d2", "a2a1"])
+    assert.ok(game.push(move), move);
+  assert.ok(!game.legalMoves().split(" ").some(m => m.startsWith("d2d1")));
+  game.delete();
+
+  const lastRank = new ffish.Board("crossboard-shared",
+    "8k/9/9/9/9/9/9/3f5/K8[] b - - 0 1");
+  assert.deepEqual(lastRank.legalMoves().split(" ").filter(m => m.startsWith("d2d1")).sort(),
+    ["d2d1+", "d2d1b", "d2d1n", "d2d1q", "d2d1r"]);
+  lastRank.delete();
+}
+{
+  const wide = new ffish.Board("crossboard-wide-crown");
+  const route = "c1a3c5a7c9e7c5e3g1i3g5e7g9i7g5e3c1";
+  const original = wide.fen();
+  assert.ok(wide.legalMoves().split(" ").includes(route));
+  assert.ok(wide.push(route));
+  assert.equal(wide.moveStack(), route);
+  assert.match(wide.fen(), /2Z6\[P{16}\]/);
+  wide.pop();
+  assert.equal(wide.fen(), original);
+  wide.delete();
+}
+
 console.log("crossboard WASM engine tests passed");

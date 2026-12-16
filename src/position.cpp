@@ -1688,7 +1688,19 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
               dp.dirty_num++;
           }
 
+          Piece recruit = captured_piece_to_hand(us, jumped, is_promoted(mid), unpromoted_piece_on(mid));
           remove_piece(mid);
+          if (recruit)
+          {
+              add_to_hand(recruit);
+              int held = pieceCountInHand[us][type_of(recruit)];
+              k ^= Zobrist::inHand[recruit][held - 1] ^ Zobrist::inHand[recruit][held];
+              if (Eval::useNNUE)
+              {
+                  dp.handPiece[dp.dirty_num - 1] = recruit;
+                  dp.handCount[dp.dirty_num - 1] = held;
+              }
+          }
 
           k ^= Zobrist::psq[jumped][mid];
           st->materialKey ^= Zobrist::psq[jumped][pieceCount[jumped]];
@@ -1999,7 +2011,11 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
                         ^ Zobrist::psq[pc][pieceCount[pc]];
 
       // Update material
-      st->nonPawnMaterial[us] += PieceValue[MG][promotion] - PieceValue[MG][pc];
+      st->nonPawnMaterial[us] -= PieceValue[MG][pc];
+      if (type_of(promotion) == PAWN)
+          st->pawnKey ^= Zobrist::psq[promotion][to];
+      else
+          st->nonPawnMaterial[us] += PieceValue[MG][promotion];
   }
   else if (type_of(m) == PIECE_DEMOTION)
   {
@@ -2292,10 +2308,10 @@ void Position::undo_move(Move m) {
 
   if (type_of(m) == PROMOTION || (type_of(m) == JUMP_CAPTURE && promotion_type(m) != NO_PIECE_TYPE))
   {
-      assert((pawn_promotion_zone(us) & to) || sittuyin_promotion());
+      assert(shared_promotion_types(us) || (pawn_promotion_zone(us) & to) || sittuyin_promotion());
       assert(type_of(pc) == promotion_type(m));
-      assert(type_of(pc) >= KNIGHT && type_of(pc) < KING);
-      assert(type_of(st->promotionPawn) == main_promotion_pawn_type(us) || !captures_to_hand());
+      assert(type_of(pc) >= PAWN && type_of(pc) < KING);
+      assert(shared_promotion_types(us) || type_of(st->promotionPawn) == main_promotion_pawn_type(us) || !captures_to_hand(us));
 
       remove_piece(to);
       pc = st->promotionPawn;
@@ -2331,8 +2347,14 @@ void Position::undo_move(Move m) {
       if (type_of(m) == JUMP_CAPTURE)
       {
           for (int i = 0; i < st->jumpCapturedCount; ++i)
+          {
               put_piece(st->jumpCapturedPieces[i], st->jumpCapturedSquares[i],
                         st->jumpCapturedPromoted[i], st->jumpUnpromotedCapturedPieces[i]);
+              Piece recruit = captured_piece_to_hand(us, st->jumpCapturedPieces[i],
+                            st->jumpCapturedPromoted[i], st->jumpUnpromotedCapturedPieces[i]);
+              if (recruit)
+                  remove_from_hand(recruit);
+          }
       }
       else if (st->capturedPiece)
       {

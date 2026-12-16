@@ -138,6 +138,7 @@ public:
   Square promotion_square(Color c, Square s) const;
   PieceType main_promotion_pawn_type(Color c) const;
   PieceSet promotion_piece_types(Color c) const;
+  PieceSet shared_promotion_types(Color c) const { return var->sharedPromotionTypes[c]; }
   bool sittuyin_promotion() const;
   int promotion_limit(PieceType pt) const;
   PieceType promoted_piece_type(PieceType pt) const;

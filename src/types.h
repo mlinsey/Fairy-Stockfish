@@ -566,22 +566,23 @@ enum Rank : int {
   RANK_MAX = RANK_NB - 1
 };
 
+// All jumped victims are interior squares of one file and rank parity.
+constexpr int MAX_CHECKER_JUMPS = 16; // at most 4 x 4 on boards up to 10 x 10
+
 // Keep track of what a move changes on the board (used by NNUE)
 struct DirtyPiece {
 
   // Number of changed pieces
   int dirty_num;
 
-  // Max 3 pieces can change in one move. A promotion with capture moves
-  // both the pawn and the captured piece to SQ_NONE and the piece promoted
-  // to from SQ_NONE to the capture square.
-  Piece piece[12];
-  Piece handPiece[12];
-  int handCount[12];
+  // One entry per victim plus the moving piece and its possible promotion.
+  Piece piece[MAX_CHECKER_JUMPS + 2];
+  Piece handPiece[MAX_CHECKER_JUMPS + 2];
+  int handCount[MAX_CHECKER_JUMPS + 2];
 
   // From and to squares, which may be SQ_NONE
-  Square from[12];
-  Square to[12];
+  Square from[MAX_CHECKER_JUMPS + 2];
+  Square to[MAX_CHECKER_JUMPS + 2];
 };
 
 /// Score enum stores a middlegame and an endgame value in a single integer (enum).
@@ -789,14 +790,14 @@ constexpr Direction pawn_push(Color c) {
   return c == WHITE ? NORTH : SOUTH;
 }
 
-// On an 8x8 board every victim is on an interior square of the same
-// file and rank parity as every other victim: at most 3 x 3 distinct jumps.
-// Crowns never promote. Use the destination and promotion fields for two
-// bits per hop (east, north) and a high stop bit. The origin stays in place.
-constexpr int MAX_CHECKER_JUMPS = 9;
+// Store up to nine hops directly. Longer paths use an index into the fixed
+// set of diagonal routes on a 5x5 landing grid. The origin stays in place.
+constexpr int LONG_CROWN = 1 << 19;
+int long_crown_index(uint64_t path);
+uint64_t long_crown_path(int index);
 constexpr int CROWN_TAG = 9 << (2 * SQUARE_BITS);
 constexpr int PATH_SHIFT = SQUARE_BITS + MOVE_TYPE_BITS;
-static_assert(PATH_SHIFT + 2 * MAX_CHECKER_JUMPS + 1 <= 31);
+static_assert(PATH_SHIFT + 20 <= 31);
 
 constexpr bool crown_jump(Move m) {
   return (m & (15 << (2 * SQUARE_BITS))) == CROWN_TAG;
@@ -806,17 +807,19 @@ constexpr MoveType type_of(Move m) {
   return crown_jump(m) ? JUMP_CAPTURE : MoveType(m & (15 << (2 * SQUARE_BITS)));
 }
 
-constexpr Move make_crown_jump(Square from, int count, int dirs) {
-  int path = dirs | (1 << (2 * count));
+inline Move make_crown_jump(Square from, int count, uint32_t dirs) {
+  uint64_t route = dirs | (uint64_t(1) << (2 * count));
+  int path = count <= 9 ? int(route) : LONG_CROWN | long_crown_index(route);
   return Move(CROWN_TAG | (from << SQUARE_BITS) | (path & SQUARE_BIT_MASK)
               | ((path & ~SQUARE_BIT_MASK) << PATH_SHIFT));
 }
 
-constexpr int crown_path(Move m) {
-  return (m & SQUARE_BIT_MASK) | ((m >> PATH_SHIFT) & ~SQUARE_BIT_MASK);
+constexpr uint64_t crown_path(Move m) {
+  int code = (m & SQUARE_BIT_MASK) | ((m >> PATH_SHIFT) & ~SQUARE_BIT_MASK);
+  return code & LONG_CROWN ? long_crown_path(code ^ LONG_CROWN) : uint64_t(code);
 }
 
-constexpr Direction crown_direction(int path) {
+constexpr Direction crown_direction(uint64_t path) {
   return Direction((path & 2 ? NORTH : SOUTH) + (path & 1 ? EAST : WEST));
 }
 
@@ -828,7 +831,7 @@ constexpr Square to_sq(Move m) {
   if (!crown_jump(m))
       return Square(m & SQUARE_BIT_MASK);
   int to = from_sq(m);
-  for (int path = crown_path(m); path > 1; path >>= 2)
+  for (uint64_t path = crown_path(m); path > 1; path >>= 2)
       to += 2 * crown_direction(path);
   return Square(to);
 }
@@ -862,7 +865,7 @@ inline int jump_count(Move m) {
   if (crown_jump(m))
   {
       int count = 0;
-      for (int path = crown_path(m); path > 1; path >>= 2)
+      for (uint64_t path = crown_path(m); path > 1; path >>= 2)
           ++count;
       return count;
   }

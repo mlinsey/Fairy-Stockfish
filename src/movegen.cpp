@@ -17,11 +17,56 @@
 */
 
 #include <cassert>
+#include <vector>
 
 #include "movegen.h"
 #include "position.h"
 
 namespace Stockfish {
+
+// A jump moves one diagonal step on a grid of at most five landings per
+// axis. The crossed cell identifies its victim, and cannot be reused.
+// Build the dictionary only if a game actually reaches ten jumps. Its
+// order is independent of the board, search order, and engine threads.
+static const std::vector<uint64_t>& long_crown_paths() {
+    static const auto paths = [] {
+        std::vector<uint64_t> result;
+        auto visit = [&](auto&& self, int x, int y, int taken, int n, uint64_t dirs) -> void {
+            if (n > 9)
+                result.push_back(dirs | (uint64_t(1) << (2 * n)));
+            for (int d = 0; d < 4; ++d)
+            {
+                int nx = x + (d & 1 ? 1 : -1), ny = y + (d & 2 ? 1 : -1);
+                if (nx < 0 || nx >= 5 || ny < 0 || ny >= 5)
+                    continue;
+                int cell = 1 << (4 * std::min(y, ny) + std::min(x, nx));
+                if (!(taken & cell))
+                    self(self, nx, ny, taken | cell, n + 1, dirs | (uint64_t(d) << (2 * n)));
+            }
+        };
+        for (int x = 0; x < 5; ++x)
+            for (int y = 0; y < 5; ++y)
+                visit(visit, x, y, 0, 0, 0);
+        std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
+        assert(result.size() < LONG_CROWN);
+        return result;
+    }();
+    return paths;
+}
+
+int long_crown_index(uint64_t path) {
+    const auto& paths = long_crown_paths();
+    auto it = std::lower_bound(paths.begin(), paths.end(), path);
+    assert(it != paths.end() && *it == path);
+    return int(it - paths.begin());
+}
+
+uint64_t long_crown_path(int index) {
+    const auto& paths = long_crown_paths();
+    // A transposition-table move need not be valid for the current position.
+    return unsigned(index) < paths.size() ? paths[index] : 1;
+}
 
 namespace {
 
@@ -87,6 +132,9 @@ namespace {
 
   template<Color c, GenType Type, Direction D>
   ExtMove* make_promotions(const Position& pos, ExtMove* moveList, Square to) {
+
+    if (pos.shared_promotion_types(c) && pos.is_promoted(to - D))
+        return moveList;
 
     if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
     {
@@ -320,6 +368,9 @@ namespace {
                 Square to = make_square(File(x1), Rank(y1));
                 if (!pos.empty(to) || !(boardMask & to))
                     continue;
+                if (!crown && pos.shared_promotion_types(Us) && pos.is_promoted(from)
+                    && relative_rank(Us, to, pos.max_rank()) == pos.max_rank())
+                    continue;
                 if (canPromote && (pawnPromZone & to))
                 {
                     if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
@@ -340,7 +391,7 @@ namespace {
         // Every complete path is a separate move, including cycles.
         if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
         {
-            auto emit_jump = [&](Square to, int count, int dirs, bool stopsEarly) {
+            auto emit_jump = [&](Square to, int count, uint32_t dirs, bool stopsEarly) {
                 if (crown)
                     *moveList++ = make_crown_jump(from, count, dirs);
                 else if (!stopsEarly && canPromote && (pawnPromZone & to))
@@ -358,7 +409,7 @@ namespace {
                     *moveList++ = make_jump(from, to, count, dirs);
             };
 
-            auto visit = [&](auto&& self, Square cur, int count, int dirs, Bitboard taken) -> void {
+            auto visit = [&](auto&& self, Square cur, int count, uint32_t dirs, Bitboard taken) -> void {
                 bool jumped = false;
                 int f = int(file_of(cur));
                 int r = int(rank_of(cur));
@@ -385,7 +436,7 @@ namespace {
                             continue;
                         jumped = true;
                         int hop = right | (step > 0 ? 2 : 0);
-                        int nextDirs = dirs | (crown ? hop << (2 * count) : right << count);
+                        uint32_t nextDirs = dirs | (crown ? uint32_t(hop) << (2 * count) : uint32_t(right) << count);
                         int nextCount = count + 1;
                         bool isExtinction =    pos.extinction_value() == -VALUE_MATE
                                             && (pos.extinction_piece_types(Them) & type_of(adj))
@@ -426,7 +477,8 @@ namespace {
         Bitboard b1 = b & target;
         Bitboard promotion_zone = pos.promotion_zone(Us);
         Bitboard pawn_promotion_zone = pos.pawn_promotion_zone(Us);
-        PieceType promPt = pos.promoted_piece_type(Pt);
+        PieceType promPt = pos.shared_promotion_types(Us) && pos.is_promoted(from)
+                         ? NO_PIECE_TYPE : pos.promoted_piece_type(Pt);
         Bitboard b2 = promPt && (!pos.promotion_limit(promPt) || pos.promotion_limit(promPt) > pos.count(Us, promPt)) ? b1 : Bitboard(0);
         Bitboard b3 = pos.piece_demotion() && pos.is_promoted(from) ? b1 : Bitboard(0);
         Bitboard pawnPromotions = (pos.promotion_pawn_types(Us) & Pt) ? (b & (Type == EVASIONS ? target : ~pos.pieces(Us)) & pawn_promotion_zone) : Bitboard(0);
@@ -454,6 +506,25 @@ namespace {
                 b3 &= promotion_zone;
             }
         }
+
+        // Offer the opposing army's pieces on the same moves that qualify
+        // for Shogi promotion, respecting the chosen piece's mobility region.
+        if (b2)
+            for (PieceSet ps = pos.shared_promotion_types(Us); ps;)
+            {
+                PieceType form = pop_msb(ps);
+                Bitboard targets = b2 & pos.board_bb(Us, form);
+                if (Type == QUIET_CHECKS)
+                    targets &= pos.check_squares(form);
+                while (targets)
+                {
+                    Square dest = pop_lsb(targets);
+                    if ((form == PAWN || ((pos.checker_jump_types() & form) && !pos.checker_crown(form)))
+                        && relative_rank(Us, dest, pos.max_rank()) >= pos.max_rank() - 1)
+                        continue;
+                    *moveList++ = make<PROMOTION>(from, dest, form);
+                }
+            }
 
         if (Type == QUIET_CHECKS)
         {
